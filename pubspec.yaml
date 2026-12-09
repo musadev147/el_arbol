@@ -83,6 +83,8 @@ dependencies:
   device_info_plus: ^12.1.0
   google_fonts: ^8.2.1
   shimmer: ^3.0.0
+  flutter_map: ^8.3.2
+  latlong2: ^0.10.1
 #  file_picker: ^8.0.0
 
 

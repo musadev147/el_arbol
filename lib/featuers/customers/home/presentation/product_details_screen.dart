@@ -3,11 +3,13 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 import 'package:get/get.dart';
 
 import '../../../../common_wigdets/app_toast.dart';
 import '../../../../common_wigdets/app_shimmer.dart';
 import '../../orders/data/customer_orders_api.dart';
+import '../../orders/data/customer_orders_rx.dart';
 import '../../orders/presentation/customer_cart_screen.dart';
 import '../../wishlist/presentation/data/rx.dart';
 import '../../../wholesale_b2b/presentation/wholesale_cart_screen.dart';
@@ -401,6 +403,60 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                   if (widget.showBasket) ...[
                     SizedBox(height: 24.h),
 
+                    // Stock Alert Banner
+                    if (widget.stock != null && widget.stock! <= 0)
+                      Container(
+                        margin: EdgeInsets.only(bottom: 16.h),
+                        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(12.r),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.error_outline, color: Colors.red.shade700, size: 20.r),
+                            SizedBox(width: 10.w),
+                            Expanded(
+                              child: Text(
+                                'Out of Stock: This item is currently unavailable for order.',
+                                style: TextStyle(
+                                  color: Colors.red.shade900,
+                                  fontSize: 12.sp,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (widget.stock != null && widget.stock! > 0 && widget.stock! <= 5)
+                      Container(
+                        margin: EdgeInsets.only(bottom: 16.h),
+                        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.shade50,
+                          borderRadius: BorderRadius.circular(12.r),
+                          border: Border.all(color: Colors.amber.shade300),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.warning_amber_rounded, color: Colors.amber.shade900, size: 20.r),
+                            SizedBox(width: 10.w),
+                            Expanded(
+                              child: Text(
+                                'Hurry! Only ${widget.stock} item(s) left in stock.',
+                                style: TextStyle(
+                                  color: Colors.amber.shade900,
+                                  fontSize: 12.sp,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
                     // Quantity Selector Section
                     Builder(
                       builder: (context) {
@@ -458,7 +514,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                                       Padding(
                                         padding: EdgeInsets.symmetric(horizontal: 8.w),
                                         child: Text(
-                                          '$_quantity',
+                                          isOutOfStock ? '0' : '$_quantity',
                                           style: TextStyle(
                                             fontSize: 16.sp,
                                             fontWeight: FontWeight.bold,
@@ -473,7 +529,17 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                                                   _quantity++;
                                                 });
                                               }
-                                            : null,
+                                            : (isOutOfStock
+                                                ? null
+                                                : () {
+                                                    if (widget.stock != null && _quantity >= widget.stock!) {
+                                                      Fluttertoast.showToast(
+                                                        msg: "Maximum stock limit reached (${widget.stock} in stock)",
+                                                        backgroundColor: Colors.amber.shade900,
+                                                        textColor: Colors.white,
+                                                      );
+                                                    }
+                                                  }),
                                         icon: Icon(
                                           Icons.add,
                                           color: canIncrement ? const Color(0xFF151E13) : Colors.grey.shade400,
@@ -511,114 +577,122 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                     SizedBox(height: 28.h),
 
                     // Add To Basket Button
-                    SizedBox(
-                      width: double.infinity,
-                      height: 56.h,
-                      child: ElevatedButton(
-                        onPressed: _isAddingToBasket
-                            ? null
-                            : () async {
-                                setState(() {
-                                  _isAddingToBasket = true;
-                                });
+                    Builder(
+                      builder: (context) {
+                        final bool isOutOfStock = widget.stock != null && widget.stock! <= 0;
 
-                                bool success = false;
-                                String errorMsg = '';
+                        return SizedBox(
+                          width: double.infinity,
+                          height: 56.h,
+                          child: ElevatedButton(
+                            onPressed: (isOutOfStock || _isAddingToBasket)
+                                ? null
+                                : () async {
+                                    setState(() {
+                                      _isAddingToBasket = true;
+                                    });
 
-                                // 1. If Wholesale product / mode -> Use WholesaleCartState
-                                if (widget.isWholesale) {
-                                  final double? priceVal = double.tryParse(widget.price.replaceAll(RegExp(r'[^0-9.]'), ''));
-                                  WholesaleCartState.addToCart(
-                                    id: widget.id ?? '',
-                                    name: widget.name,
-                                    price: priceVal ?? 0.0,
-                                    unit: widget.wholesaleUnit ?? 'unit',
-                                    imageUrl: widget.imageUrl,
-                                    minPurchase: widget.minPurchase ?? 1,
-                                    stock: widget.stock,
-                                    qty: _quantity.toDouble(),
-                                  );
-                                  success = true;
-                                } else if (widget.id != null && widget.id!.isNotEmpty) {
-                                  // 2. Normal customer / staff -> backend Basket API
-                                  try {
-                                    await EasyLoading.show(status: 'Adding to basket...');
-                                    await CustomerOrdersApi.instance.addBasketItem(widget.id!, _quantity);
-                                    success = true;
-                                  } catch (e) {
-                                    if (e is DioException && e.response?.data is Map) {
-                                      final data = e.response!.data as Map;
-                                      errorMsg = data['message']?.toString() ?? data['detail']?.toString() ?? '';
-                                    }
-                                  } finally {
-                                    EasyLoading.dismiss();
-                                  }
-                                } else {
-                                  // If id was not provided, still allow adding
-                                  success = true;
-                                }
+                                    bool success = false;
+                                    String errorMsg = '';
 
-                                setState(() {
-                                  _isAddingToBasket = false;
-                                });
-
-                                if (success) {
-                                  Get.back();
-                                  Get.snackbar(
-                                    'Added to Basket',
-                                    '${widget.name} ($_quantity) added to your basket.',
-                                    backgroundColor: primaryBrandColor,
-                                    colorText: Colors.white,
-                                    snackPosition: SnackPosition.BOTTOM,
-                                    margin: EdgeInsets.all(16.w),
-                                    duration: const Duration(seconds: 3),
-                                    mainButton: TextButton(
-                                      onPressed: () {
-                                        if (widget.isWholesale) {
-                                          Get.to(() => const WholesaleCartScreen());
-                                        } else {
-                                          Get.to(() => CustomerCartScreen(cartItems: RxList<Map<String, dynamic>>([])));
+                                    // 1. If Wholesale product / mode -> Use WholesaleCartState
+                                    if (widget.isWholesale) {
+                                      final double? priceVal = double.tryParse(widget.price.replaceAll(RegExp(r'[^0-9.]'), ''));
+                                      WholesaleCartState.addToCart(
+                                        id: widget.id ?? '',
+                                        name: widget.name,
+                                        price: priceVal ?? 0.0,
+                                        unit: widget.wholesaleUnit ?? 'unit',
+                                        imageUrl: widget.imageUrl,
+                                        minPurchase: widget.minPurchase ?? 1,
+                                        stock: widget.stock,
+                                        qty: _quantity.toDouble(),
+                                      );
+                                      success = true;
+                                    } else if (widget.id != null && widget.id!.isNotEmpty) {
+                                      // 2. Normal customer / staff -> backend Basket API
+                                      try {
+                                        await EasyLoading.show(status: 'Adding to basket...');
+                                        await CustomerOrdersApi.instance.addBasketItem(widget.id!, _quantity);
+                                        await CustomerCartRx.instance.fetchBasket();
+                                        success = true;
+                                      } catch (e) {
+                                        if (e is DioException && e.response?.data is Map) {
+                                          final data = e.response!.data as Map;
+                                          errorMsg = data['message']?.toString() ?? data['detail']?.toString() ?? '';
                                         }
-                                      },
-                                      child: const Text(
-                                        'VIEW BASKET',
-                                        style: TextStyle(color: AppColors.accentOrange, fontWeight: FontWeight.bold),
-                                      ),
-                                    ),
-                                  );
-                                } else {
-                                  AppToast.error(errorMsg.isNotEmpty ? errorMsg : "Failed to add to basket. Please try again.");
-                                }
-                              },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: (widget.stock != null && widget.stock! <= 0) ? Colors.grey : primaryBrandColor,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16.r),
-                          ),
-                          elevation: 0,
-                        ),
-                        child: _isAddingToBasket
-                            ? const SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
-                              )
-                            : Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon((widget.stock != null && widget.stock! <= 0) ? Icons.block : Icons.shopping_basket, color: Colors.white),
-                                  SizedBox(width: 12.w),
-                                  Text(
-                                    (widget.stock != null && widget.stock! <= 0) ? 'Out of Stock' : 'Add to Basket',
-                                    style: TextStyle(
-                                      fontSize: 16.sp,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ],
+                                      } finally {
+                                        EasyLoading.dismiss();
+                                      }
+                                    } else {
+                                      // If id was not provided, still allow adding
+                                      success = true;
+                                    }
+
+                                    setState(() {
+                                      _isAddingToBasket = false;
+                                    });
+
+                                    if (success) {
+                                      Get.back();
+                                      Get.snackbar(
+                                        'Added to Basket',
+                                        '${widget.name} ($_quantity) added to your basket.',
+                                        backgroundColor: primaryBrandColor,
+                                        colorText: Colors.white,
+                                        snackPosition: SnackPosition.BOTTOM,
+                                        margin: EdgeInsets.all(16.w),
+                                        duration: const Duration(seconds: 3),
+                                        mainButton: TextButton(
+                                          onPressed: () {
+                                            if (widget.isWholesale) {
+                                              Get.to(() => const WholesaleCartScreen());
+                                            } else {
+                                              Get.to(() => CustomerCartScreen(cartItems: RxList<Map<String, dynamic>>([])));
+                                            }
+                                          },
+                                          child: const Text(
+                                            'VIEW BASKET',
+                                            style: TextStyle(color: AppColors.accentOrange, fontWeight: FontWeight.bold),
+                                          ),
+                                        ),
+                                      );
+                                    } else {
+                                      AppToast.error(errorMsg.isNotEmpty ? errorMsg : "Failed to add to basket. Please try again.");
+                                    }
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: isOutOfStock ? Colors.grey.shade400 : primaryBrandColor,
+                              disabledBackgroundColor: Colors.grey.shade300,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16.r),
                               ),
-                      ),
+                              elevation: 0,
+                            ),
+                            child: _isAddingToBasket
+                                ? const SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                                  )
+                                : Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(isOutOfStock ? Icons.block : Icons.shopping_basket, color: isOutOfStock ? Colors.grey.shade600 : Colors.white),
+                                      SizedBox(width: 12.w),
+                                      Text(
+                                        isOutOfStock ? 'Out of Stock' : 'Add to Basket',
+                                        style: TextStyle(
+                                          fontSize: 16.sp,
+                                          fontWeight: FontWeight.bold,
+                                          color: isOutOfStock ? Colors.grey.shade600 : Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                   SizedBox(height: 40.h),

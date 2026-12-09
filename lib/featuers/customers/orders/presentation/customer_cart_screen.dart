@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 import 'package:get/get.dart';
 import 'package:el_arbol/common_wigdets/custom_navigation.dart';
 import '../../../../common_wigdets/custom_app_loading.dart';
@@ -9,11 +10,11 @@ import '../data/customer_orders_rx.dart';
 import 'customer_checkout_screen.dart';
 
 class CustomerCartScreen extends StatefulWidget {
-  final RxList<Map<String, dynamic>> cartItems;
+  final RxList<Map<String, dynamic>>? cartItems;
 
   const CustomerCartScreen({
     super.key,
-    required this.cartItems,
+    this.cartItems,
   });
 
   @override
@@ -188,6 +189,32 @@ class _CustomerCartScreenState extends State<CustomerCartScreen> {
             );
           }
 
+          final outOfStockItems = <String>[];
+          final exceedsStockItems = <String>[];
+
+          for (var it in items) {
+            final d = (it is Map && it['product_details'] is Map)
+                ? Map<String, dynamic>.from(it['product_details'])
+                : (it is Map && it['product'] is Map)
+                    ? Map<String, dynamic>.from(it['product'])
+                    : (it is Map) ? Map<String, dynamic>.from(it) : <String, dynamic>{};
+            int? st;
+            if (d['stock'] != null) {
+              st = d['stock'] is int ? d['stock'] : int.tryParse(d['stock'].toString());
+            } else if (it is Map && it['stock'] != null) {
+              st = it['stock'] is int ? it['stock'] : int.tryParse(it['stock'].toString());
+            }
+            final q = it is Map ? (it['quantity'] as int? ?? 1) : 1;
+            final n = d['name'] ?? it['name'] ?? 'Product';
+            if (st != null && st <= 0) {
+              outOfStockItems.add('$n');
+            } else if (st != null && q > st) {
+              exceedsStockItems.add('$n ($q in cart, only $st available)');
+            }
+          }
+
+          final bool hasStockIssues = outOfStockItems.isNotEmpty || exceedsStockItems.isNotEmpty;
+
           return Column(
             children: [
               Expanded(
@@ -197,7 +224,11 @@ class _CustomerCartScreenState extends State<CustomerCartScreen> {
                   itemBuilder: (context, index) {
                     final item = items[index];
                     final itemId = item['id']?.toString() ?? '';
-                    final details = item['product_details'] ?? {};
+                    final details = (item is Map && item['product_details'] is Map)
+                        ? Map<String, dynamic>.from(item['product_details'])
+                        : (item is Map && item['product'] is Map)
+                            ? Map<String, dynamic>.from(item['product'])
+                            : (item is Map) ? Map<String, dynamic>.from(item) : <String, dynamic>{};
                     final name = details['name'] ?? 'Product';
                     final price = _extractFinalPrice(item);
                     final originalPrice = _extractOriginalPrice(item);
@@ -205,13 +236,28 @@ class _CustomerCartScreenState extends State<CustomerCartScreen> {
                     final imageUrl = details['thumbnail_url'] ?? details['image_url'] ?? details['image'] ?? 'https://via.placeholder.com/150';
                     final quantity = item['quantity'] as int? ?? 1;
 
+                    int? availableStock;
+                    if (details['stock'] != null) {
+                      availableStock = details['stock'] is int ? details['stock'] : int.tryParse(details['stock'].toString());
+                    } else if (item is Map && item['stock'] != null) {
+                      availableStock = item['stock'] is int ? item['stock'] : int.tryParse(item['stock'].toString());
+                    }
+
+                    final bool isOutOfStock = availableStock != null && availableStock <= 0;
+                    final bool exceedsStock = availableStock != null && availableStock > 0 && quantity > availableStock;
+
                     return Container(
                       margin: EdgeInsets.only(bottom: 16.h),
                       padding: EdgeInsets.all(12.r),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: isOutOfStock ? Colors.red.shade50.withValues(alpha: 0.35) : Colors.white,
                         borderRadius: BorderRadius.circular(16.r),
-                        border: Border.all(color: Colors.grey.shade100),
+                        border: Border.all(
+                          color: isOutOfStock
+                              ? Colors.red.shade300
+                              : (exceedsStock ? Colors.orange.shade300 : Colors.grey.shade100),
+                          width: (isOutOfStock || exceedsStock) ? 1.5 : 1.0,
+                        ),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: 0.01),
@@ -250,13 +296,35 @@ class _CustomerCartScreenState extends State<CustomerCartScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  name,
-                                  style: TextStyle(
-                                    fontSize: 14.sp,
-                                    fontWeight: FontWeight.bold,
-                                    color: const Color(0xFF151E13),
-                                  ),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        name,
+                                        style: TextStyle(
+                                          fontSize: 14.sp,
+                                          fontWeight: FontWeight.bold,
+                                          color: isOutOfStock ? Colors.grey.shade700 : const Color(0xFF151E13),
+                                        ),
+                                      ),
+                                    ),
+                                    if (isOutOfStock)
+                                      Container(
+                                        padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                                        decoration: BoxDecoration(
+                                          color: Colors.red.shade700,
+                                          borderRadius: BorderRadius.circular(6.r),
+                                        ),
+                                        child: const Text(
+                                          'OUT OF STOCK',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                                 SizedBox(height: 4.h),
                                 Row(
@@ -267,7 +335,7 @@ class _CustomerCartScreenState extends State<CustomerCartScreen> {
                                       style: TextStyle(
                                         fontSize: 13.sp,
                                         fontWeight: FontWeight.bold,
-                                        color: Colors.amber.shade800,
+                                        color: isOutOfStock ? Colors.grey : Colors.amber.shade800,
                                       ),
                                     ),
                                     if (onSale) ...[
@@ -283,6 +351,43 @@ class _CustomerCartScreenState extends State<CustomerCartScreen> {
                                     ],
                                   ],
                                 ),
+                                if (isOutOfStock) ...[
+                                  SizedBox(height: 4.h),
+                                  Row(
+                                    children: [
+                                      Icon(Icons.error_outline, size: 13.r, color: Colors.red.shade700),
+                                      SizedBox(width: 4.w),
+                                      Expanded(
+                                        child: Text(
+                                          'Item unavailable. Please remove it.',
+                                          style: TextStyle(
+                                            fontSize: 10.5.sp,
+                                            color: Colors.red.shade700,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ] else if (exceedsStock) ...[
+                                  SizedBox(height: 4.h),
+                                  Row(
+                                    children: [
+                                      Icon(Icons.warning_amber_rounded, size: 13.r, color: Colors.orange.shade800),
+                                      SizedBox(width: 4.w),
+                                      Expanded(
+                                        child: Text(
+                                          'Only $availableStock in stock. Reduce qty.',
+                                          style: TextStyle(
+                                            fontSize: 10.5.sp,
+                                            color: Colors.orange.shade800,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
                                 SizedBox(height: 8.h),
                                 Row(
                                   children: [
@@ -315,16 +420,34 @@ class _CustomerCartScreenState extends State<CustomerCartScreen> {
                                     SizedBox(width: 12.w),
                                     // Plus Button
                                     InkWell(
-                                      onTap: () {
-                                        _cartRx.updateQuantity(itemId, quantity + 1);
-                                      },
+                                      onTap: isOutOfStock
+                                          ? null
+                                          : () {
+                                              if (availableStock != null && quantity >= availableStock) {
+                                                Fluttertoast.showToast(
+                                                  msg: "Maximum available stock limit reached ($availableStock in stock)",
+                                                  backgroundColor: Colors.amber.shade900,
+                                                  textColor: Colors.white,
+                                                );
+                                                return;
+                                              }
+                                              _cartRx.updateQuantity(itemId, quantity + 1);
+                                            },
                                       child: Container(
                                         padding: EdgeInsets.all(4.r),
                                         decoration: BoxDecoration(
-                                          color: Colors.grey.shade100,
+                                          color: (isOutOfStock || (availableStock != null && quantity >= availableStock))
+                                              ? Colors.grey.shade200
+                                              : Colors.grey.shade100,
                                           shape: BoxShape.circle,
                                         ),
-                                        child: const Icon(Icons.add, size: 16),
+                                        child: Icon(
+                                          Icons.add,
+                                          size: 16,
+                                          color: (isOutOfStock || (availableStock != null && quantity >= availableStock))
+                                              ? Colors.grey.shade400
+                                              : Colors.black87,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -359,6 +482,32 @@ class _CustomerCartScreenState extends State<CustomerCartScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (hasStockIssues)
+                        Container(
+                          margin: EdgeInsets.only(bottom: 14.h),
+                          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade50,
+                            borderRadius: BorderRadius.circular(10.r),
+                            border: Border.all(color: Colors.red.shade200),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.warning_amber_rounded, color: Colors.red.shade700, size: 18.r),
+                              SizedBox(width: 8.w),
+                              Expanded(
+                                child: Text(
+                                  'Some items in your cart have stock issues. Please adjust or remove them before checkout.',
+                                  style: TextStyle(
+                                    color: Colors.red.shade900,
+                                    fontSize: 11.sp,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -385,12 +534,66 @@ class _CustomerCartScreenState extends State<CustomerCartScreen> {
                         height: 50.h,
                         child: ElevatedButton(
                           onPressed: () {
+                            if (hasStockIssues) {
+                              showDialog(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
+                                  title: Row(
+                                    children: [
+                                      const Icon(Icons.error_outline, color: Colors.red),
+                                      SizedBox(width: 8.w),
+                                      const Text('Stock Alert'),
+                                    ],
+                                  ),
+                                  content: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Cannot proceed to checkout because some items have stock issues:',
+                                        style: TextStyle(fontSize: 13),
+                                      ),
+                                      SizedBox(height: 10.h),
+                                      if (outOfStockItems.isNotEmpty) ...[
+                                        const Text('Out of Stock:', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red, fontSize: 12)),
+                                        ...outOfStockItems.map((n) => Padding(
+                                          padding: EdgeInsets.only(left: 8.w, top: 2.h),
+                                          child: Text('• $n', style: const TextStyle(fontSize: 12, color: Colors.red)),
+                                        )),
+                                        SizedBox(height: 6.h),
+                                      ],
+                                      if (exceedsStockItems.isNotEmpty) ...[
+                                        const Text('Exceeds Available Stock:', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.orange, fontSize: 12)),
+                                        ...exceedsStockItems.map((n) => Padding(
+                                          padding: EdgeInsets.only(left: 8.w, top: 2.h),
+                                          child: Text('• $n', style: const TextStyle(fontSize: 12, color: Colors.orange)),
+                                        )),
+                                        SizedBox(height: 6.h),
+                                      ],
+                                      const Text(
+                                        'Please adjust quantity or delete the out-of-stock items.',
+                                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                                      ),
+                                    ],
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx),
+                                      child: const Text('OK'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              return;
+                            }
+
                             Get.to(() => const CustomerCheckoutScreen())?.then((_) {
                               _cartRx.fetchBasket();
                             });
                           },
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: primaryColor,
+                            backgroundColor: hasStockIssues ? Colors.grey.shade400 : primaryColor,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12.r),
                             ),

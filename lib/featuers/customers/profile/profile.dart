@@ -352,73 +352,124 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final oldPasswordController = TextEditingController();
     final newPasswordController = TextEditingController();
     final confirmController = TextEditingController();
+    bool obscureOld = true;
+    bool obscureNew = true;
+    bool obscureConfirm = true;
 
     showDialog(
       context: context,
       builder: (context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
-          title: const Text('Change Password'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: oldPasswordController,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Current Password'),
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
+              title: const Text('Change Password'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: oldPasswordController,
+                    obscureText: obscureOld,
+                    decoration: InputDecoration(
+                      labelText: 'Current Password',
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscureOld ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                          size: 20.r,
+                          color: Colors.grey.shade600,
+                        ),
+                        onPressed: () {
+                          setDialogState(() {
+                            obscureOld = !obscureOld;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: 8.h),
+                  TextField(
+                    controller: newPasswordController,
+                    obscureText: obscureNew,
+                    decoration: InputDecoration(
+                      labelText: 'New Password',
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscureNew ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                          size: 20.r,
+                          color: Colors.grey.shade600,
+                        ),
+                        onPressed: () {
+                          setDialogState(() {
+                            obscureNew = !obscureNew;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: 8.h),
+                  TextField(
+                    controller: confirmController,
+                    obscureText: obscureConfirm,
+                    decoration: InputDecoration(
+                      labelText: 'Confirm New Password',
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscureConfirm ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                          size: 20.r,
+                          color: Colors.grey.shade600,
+                        ),
+                        onPressed: () {
+                          setDialogState(() {
+                            obscureConfirm = !obscureConfirm;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              TextField(
-                controller: newPasswordController,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'New Password'),
-              ),
-              TextField(
-                controller: confirmController,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Confirm New Password'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                if (newPasswordController.text != confirmController.text) {
-                  Fluttertoast.showToast(msg: 'New passwords do not match.');
-                  return;
-                }
-                
-                final role = widget.role ?? UserRole.customer;
-                if (role == UserRole.wholesale) {
-                  try {
-                    await WholesaleApi.instance.changePassword(
-                      oldPasswordController.text,
-                      newPasswordController.text,
-                    );
-                    Fluttertoast.showToast(msg: 'Password updated successfully!');
-                    Navigator.pop(context);
-                  } catch (e) {
-                    Fluttertoast.showToast(msg: 'Failed to update password');
-                  }
-                } else if (role == UserRole.customer) {
-                  final success = await _changePasswordRx.changePassword(
-                    oldPasswordController.text,
-                    newPasswordController.text,
-                  );
-                  if (success) Navigator.pop(context);
-                } else {
-                  // Fallback for other roles or mock
-                  Fluttertoast.showToast(msg: 'Password updated successfully!');
-                  Navigator.pop(context);
-                }
-              },
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00694C)),
-              child: const Text('Update'),
-            ),
-          ],
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: () async {
+                    if (newPasswordController.text != confirmController.text) {
+                      Fluttertoast.showToast(msg: 'New passwords do not match.');
+                      return;
+                    }
+                    
+                    final role = widget.role ?? UserRole.customer;
+                    if (role == UserRole.wholesale) {
+                      try {
+                        await WholesaleApi.instance.changePassword(
+                          oldPasswordController.text,
+                          newPasswordController.text,
+                        );
+                        Fluttertoast.showToast(msg: 'Password updated successfully!');
+                        Navigator.pop(context);
+                      } catch (e) {
+                        Fluttertoast.showToast(msg: 'Failed to update password');
+                      }
+                    } else if (role == UserRole.customer) {
+                      final success = await _changePasswordRx.changePassword(
+                        oldPasswordController.text,
+                        newPasswordController.text,
+                      );
+                      if (success) Navigator.pop(context);
+                    } else {
+                      // Fallback for other roles or mock
+                      Fluttertoast.showToast(msg: 'Password updated successfully!');
+                      Navigator.pop(context);
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00694C)),
+                  child: const Text('Update'),
+                ),
+              ],
+            );
+          },
         );
       },
     );

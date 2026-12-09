@@ -1,13 +1,19 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'product_details_screen.dart';
-import 'store_details_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:rxdart/rxdart.dart';
 import '../../orders/data/customer_orders_rx.dart';
 import '../../../../common_wigdets/custom_app_loading.dart';
+import 'data/rx.dart';
+import 'model/get_product_model.dart';
+import 'product_details_screen.dart';
+import 'store_details_screen.dart';
+import 'utils/store_schedule_helper.dart';
 
 class ShopMapScreen extends StatefulWidget {
   const ShopMapScreen({super.key});
@@ -18,25 +24,51 @@ class ShopMapScreen extends StatefulWidget {
 
 class _ShopMapScreenState extends State<ShopMapScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final MapController _mapController = MapController();
   String _searchQuery = '';
   String _selectedDistance = 'All';
-  String _viewMode = 'list'; // 'list' or 'map'
+  String _viewMode = 'map'; // 'map' or 'list'
   Map<String, dynamic>? _selectedShop;
 
   List<Map<String, dynamic>> _allShops = [];
+  List<Results> _apiProducts = [];
   bool _isLoading = true;
   late final CustomerStoresRx _storesRx;
+  StreamSubscription? _productSubscription;
+  Timer? _clockTimer;
 
-  double normalizeLat(dynamic raw) {
-    final val = double.tryParse(raw?.toString() ?? '') ?? 0.0;
-    if (val >= 0.0 && val <= 1.0) return val;
-    return (val.abs() % 1.0) * 0.7 + 0.15;
-  }
+  /// Helper to get real GPS LatLng from store data
+  LatLng _getStoreLatLng(Map<String, dynamic> shop) {
+    final rawLat = shop['lat'];
+    final rawLng = shop['lng'];
 
-  double normalizeLng(dynamic raw) {
-    final val = double.tryParse(raw?.toString() ?? '') ?? 0.0;
-    if (val >= 0.0 && val <= 1.0) return val;
-    return (val.abs() % 1.0) * 0.7 + 0.15;
+    final double? lat = double.tryParse(rawLat?.toString() ?? '');
+    final double? lng = double.tryParse(rawLng?.toString() ?? '');
+
+    // If valid real-world coordinates (> 1.0)
+    if (lat != null && lng != null && (lat.abs() > 1.0 || lng.abs() > 1.0)) {
+      return LatLng(lat, lng);
+    }
+
+    // If coordinates are dummy floats (0.0 - 1.0), place them around city center
+    final addr = (shop['address'] ?? '').toString().toLowerCase();
+    final name = (shop['name'] ?? '').toString().toLowerCase();
+
+    if (addr.contains('dhaka') ||
+        addr.contains('green road') ||
+        addr.contains('bangladesh') ||
+        name.contains('shopno') ||
+        name.contains('united')) {
+      // Dhaka base center: 23.7465, 90.3854
+      final offsetLat = ((lat ?? 0.3) % 1.0) * 0.025 - 0.012;
+      final offsetLng = ((lng ?? 0.4) % 1.0) * 0.025 - 0.012;
+      return LatLng(23.7465 + offsetLat, 90.3854 + offsetLng);
+    } else {
+      // Sevilla base center: 37.3891, -5.9845
+      final offsetLat = ((lat ?? 0.3) % 1.0) * 0.035 - 0.017;
+      final offsetLng = ((lng ?? 0.4) % 1.0) * 0.035 - 0.017;
+      return LatLng(37.3891 + offsetLat, -5.9845 + offsetLng);
+    }
   }
 
   List<Map<String, dynamic>> get _filteredShops {
@@ -63,6 +95,29 @@ class _ShopMapScreenState extends State<ShopMapScreen> {
     _storesRx = CustomerStoresRx(empty: [], dataFetcher: BehaviorSubject<dynamic>());
     _storesRx.fetchStores();
 
+    final productRx = GetProductRx.instance;
+    final cached = productRx.valueStreamData.valueOrNull;
+    if (cached != null && cached.results != null && cached.results!.isNotEmpty) {
+      _apiProducts = cached.results!;
+    } else {
+      productRx.fetchProducts();
+    }
+
+    _productSubscription = productRx.valueStreamData.listen((data) {
+      if (data.results != null && mounted) {
+        setState(() {
+          _apiProducts = data.results!;
+          for (var shop in _allShops) {
+            shop['products'] = _getProductsForStore(shop['id'], shop['name']);
+          }
+          if (_selectedShop != null) {
+            _selectedShop!['products'] =
+                _getProductsForStore(_selectedShop!['id'], _selectedShop!['name']);
+          }
+        });
+      }
+    });
+
     _storesRx.valueStreamData.listen((data) {
       if (data != null) {
         List<dynamic> results = [];
@@ -87,7 +142,7 @@ class _ShopMapScreenState extends State<ShopMapScreen> {
 
         final List<Map<String, dynamic>> loaded = [];
         if (results.isEmpty) {
-          // Fallback to local default stores
+          // Fallback to default stores with real coordinates
           loaded.addAll([
             {
               'id': 'fallback-centro',
@@ -96,35 +151,13 @@ class _ShopMapScreenState extends State<ShopMapScreen> {
               'distance': 1.2,
               'phone': '+34 954 123 456',
               'status': 'Open • Closes 21:00',
-              'lat': 0.3,
-              'lng': 0.4,
+              'opening_time': '08:00',
+              'closing_time': '21:00',
+              'is_active': true,
+              'lat': 37.3905,
+              'lng': -5.9942,
               'mapLink': 'https://maps.google.com/?q=Calle+Sierpes+14,+Sevilla',
-              'products': [
-                {
-                  'name': 'Organic Heirloom Tomatoes',
-                  'price': '€4.20',
-                  'origin': 'Andalusia, ES',
-                  'imageUrl': 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop',
-                  'category': 'Vegetables',
-                  'description': 'These heirloom tomatoes are grown using biodynamic methods in Andalusia, Spain.',
-                },
-                {
-                  'name': 'Sweet Organic Strawberries',
-                  'price': '€5.50',
-                  'origin': 'Huelva, ES',
-                  'imageUrl': 'https://images.unsplash.com/photo-1464965911861-746a04b4bca6?w=500&auto=format&fit=crop',
-                  'category': 'Fruits',
-                  'description': 'Juicy, hand-picked organic strawberries from Huelva.',
-                },
-                {
-                  'name': 'Fresh Goat Cheese',
-                  'price': '€6.80',
-                  'origin': 'Loire Valley, FR',
-                  'imageUrl': 'https://images.unsplash.com/photo-1524351199679-46cddf530c04?w=500&auto=format&fit=crop',
-                  'category': 'Fresh Cheese',
-                  'description': 'A creamy, traditional French chèvre made using raw goat milk.',
-                },
-              ]
+              'products': _getProductsForStore('fallback-centro', 'El Árbol Centro'),
             },
             {
               'id': 'fallback-nervion',
@@ -133,27 +166,13 @@ class _ShopMapScreenState extends State<ShopMapScreen> {
               'distance': 4.5,
               'phone': '+34 954 987 654',
               'status': 'Open • Closes 21:30',
-              'lat': 0.6,
-              'lng': 0.5,
+              'opening_time': '08:30',
+              'closing_time': '21:30',
+              'is_active': true,
+              'lat': 37.3820,
+              'lng': -5.9760,
               'mapLink': 'https://maps.google.com/?q=Avenida+de+la+Buhaira+27,+Sevilla',
-              'products': [
-                {
-                  'name': 'Fresh Haas Avocados',
-                  'price': '€3.20',
-                  'origin': 'Michoacán, MX',
-                  'imageUrl': 'https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?w=500&auto=format&fit=crop',
-                  'category': 'Fruits',
-                  'description': 'Sourced directly from the mountains of Michoacán, Haas avocados.',
-                },
-                {
-                  'name': 'Artisan Raw Honey',
-                  'price': '€8.90',
-                  'origin': 'Black Forest, DE',
-                  'imageUrl': 'https://images.unsplash.com/photo-1587049352846-4a222e784d38?w=500&auto=format&fit=crop',
-                  'category': 'Grocery',
-                  'description': 'Pure, unpasteurized honey harvested from organic apiaries.',
-                },
-              ]
+              'products': _getProductsForStore('fallback-nervion', 'El Árbol Nervión'),
             },
             {
               'id': 'fallback-triana',
@@ -162,111 +181,38 @@ class _ShopMapScreenState extends State<ShopMapScreen> {
               'distance': 8.7,
               'phone': '+34 954 555 111',
               'status': 'Open • Closes 21:00',
-              'lat': 0.2,
-              'lng': 0.8,
+              'opening_time': '08:00',
+              'closing_time': '21:00',
+              'is_active': true,
+              'lat': 37.3845,
+              'lng': -6.0070,
               'mapLink': 'https://maps.google.com/?q=Calle+San+Jacinto+82,+Sevilla',
-              'products': [
-                {
-                  'name': 'Organic Heirloom Tomatoes',
-                  'price': '€4.50',
-                  'origin': 'Andalusia, ES',
-                  'imageUrl': 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop',
-                  'category': 'Vegetables',
-                  'description': 'These heirloom tomatoes are grown using biodynamic methods in Andalusia, Spain.',
-                },
-                {
-                  'name': 'Fresh Haas Avocados',
-                  'price': '€3.50',
-                  'origin': 'Michoacán, MX',
-                  'imageUrl': 'https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?w=500&auto=format&fit=crop',
-                  'category': 'Fruits',
-                  'description': 'Sourced directly from the mountains of Michoacán, Haas avocados.',
-                },
-              ]
-            },
-            {
-              'id': 'fallback-macarena',
-              'name': 'El Árbol Macarena',
-              'address': 'Calle Resolana 34, Sevilla',
-              'distance': 3.1,
-              'phone': '+34 954 332 211',
-              'status': 'Open • Closes 21:00',
-              'lat': 0.8,
-              'lng': 0.3,
-              'mapLink': 'https://maps.google.com/?q=Calle+Resolana+34,+Sevilla',
-              'products': [
-                {
-                  'name': 'Sweet Organic Strawberries',
-                  'price': '€5.50',
-                  'origin': 'Huelva, ES',
-                  'imageUrl': 'https://images.unsplash.com/photo-1464965911861-746a04b4bca6?w=500&auto=format&fit=crop',
-                  'category': 'Fruits',
-                  'description': 'Juicy, hand-picked organic strawberries from Huelva.',
-                },
-                {
-                  'name': 'Artisan Raw Honey',
-                  'price': '€8.90',
-                  'origin': 'Black Forest, DE',
-                  'imageUrl': 'https://images.unsplash.com/photo-1587049352846-4a222e784d38?w=500&auto=format&fit=crop',
-                  'category': 'Grocery',
-                  'description': 'Pure, unpasteurized honey harvested from organic apiaries.',
-                },
-              ]
-            },
-            {
-              'id': 'fallback-remedios',
-              'name': 'El Árbol Los Remedios',
-              'address': 'Calle Asunción 45, Sevilla',
-              'distance': 6.2,
-              'phone': '+34 954 667 889',
-              'status': 'Open • Closes 21:30',
-              'lat': 0.4,
-              'lng': 0.7,
-              'mapLink': 'https://maps.google.com/?q=Calle+Asuncion+45,+Sevilla',
-              'products': [
-                {
-                  'name': 'Fresh Goat Cheese',
-                  'price': '€6.80',
-                  'origin': 'Loire Valley, FR',
-                  'imageUrl': 'https://images.unsplash.com/photo-1524351199679-46cddf530c04?w=500&auto=format&fit=crop',
-                  'category': 'Fresh Cheese',
-                  'description': 'A creamy, traditional French chèvre made using raw goat milk.',
-                },
-                {
-                  'name': 'Organic Heirloom Tomatoes',
-                  'price': '€4.20',
-                  'origin': 'Andalusia, ES',
-                  'imageUrl': 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop',
-                  'category': 'Vegetables',
-                  'description': 'These heirloom tomatoes are grown using biodynamic methods in Andalusia, Spain.',
-                },
-              ]
+              'products': _getProductsForStore('fallback-triana', 'El Árbol Triana'),
             },
           ]);
         } else {
           for (var i = 0; i < results.length; i++) {
             final item = results[i];
+            final storeId = item['id'];
+            final storeName = item['name'] ?? 'Store ${i + 1}';
+            final matchedProds = _getProductsForStore(storeId, storeName);
+
             loaded.add({
-              'id': item['id'],
-              'name': item['name'] ?? 'Store ${i + 1}',
+              'id': storeId,
+              'name': storeName,
               'image': item['image'] ?? item['banner'] ?? item['store_image'] ?? item['photo'] ?? '',
               'address': item['address'] ?? item['street'] ?? 'Calle Sierpes 14, Sevilla',
               'distance': double.tryParse(item['distance']?.toString() ?? '') ?? (1.2 * (i + 1)),
               'phone': item['phone'] ?? '+34 954 123 456',
               'status': item['status'] ?? 'Open • Closes 21:00',
-              'lat': double.tryParse(item['lat']?.toString() ?? '') ?? (0.3 + (i * 0.1)),
-              'lng': double.tryParse(item['lng']?.toString() ?? '') ?? (0.4 + (i * 0.1)),
+              'opening_time': item['opening_time'] ?? item['open_time'] ?? item['opens_at'],
+              'closing_time': item['closing_time'] ?? item['close_time'] ?? item['closes_at'],
+              'is_active': item['is_active'],
+              'is_open': item['is_open'],
+              'lat': item['lat'],
+              'lng': item['lng'],
               'mapLink': item['mapLink'] ?? item['map_url'] ?? '',
-              'products': [
-                {
-                  'name': 'Organic Heirloom Tomatoes',
-                  'price': '€4.20',
-                  'origin': 'Andalusia, ES',
-                  'imageUrl': 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop',
-                  'category': 'Vegetables',
-                  'description': 'These heirloom tomatoes are grown using biodynamic methods in Andalusia, Spain.',
-                },
-              ]
+              'products': matchedProds,
             });
           }
         }
@@ -282,13 +228,137 @@ class _ShopMapScreenState extends State<ShopMapScreen> {
         }
       }
     });
+
+    _clockTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  List<Map<String, dynamic>> _getProductsForStore(dynamic storeId, String? storeName) {
+    final sId = storeId?.toString().toLowerCase().trim() ?? '';
+    final sName = (storeName ?? '').toLowerCase().trim();
+    final allProds = _apiProducts.isNotEmpty
+        ? _apiProducts
+        : (GetProductRx.instance.valueStreamData.valueOrNull?.results ?? []);
+
+    final List<Map<String, dynamic>> matched = [];
+
+    for (var p in allProds) {
+      bool isMatch = false;
+      int? specificStock;
+
+      // 1. Check stores
+      if (p.stores != null && p.stores!.isNotEmpty) {
+        for (var s in p.stores!) {
+          final sid = s.id?.toString().toLowerCase().trim() ?? '';
+          final sname = (s.name ?? '').toLowerCase().trim();
+          if ((sid.isNotEmpty && sid == sId) ||
+              (sname.isNotEmpty && (sname == sName || sname.contains(sName) || sName.contains(sname)))) {
+            isMatch = true;
+            break;
+          }
+        }
+      }
+
+      // 2. Check storeStocks
+      if (!isMatch && p.storeStocks != null && p.storeStocks!.isNotEmpty) {
+        for (var ss in p.storeStocks!) {
+          final ssid = ss.store?.toString().toLowerCase().trim() ?? '';
+          final ssname = (ss.storeName ?? '').toLowerCase().trim();
+          if ((ssid.isNotEmpty && ssid == sId) ||
+              (ssname.isNotEmpty && (ssname == sName || ssname.contains(sName) || sName.contains(ssname)))) {
+            isMatch = true;
+            specificStock = ss.stock;
+            break;
+          }
+        }
+      }
+
+      // 3. Check shop
+      if (!isMatch) {
+        final pShopId = p.shop?.id?.toString().toLowerCase().trim() ?? '';
+        final pShopName = (p.shop?.name ?? p.shopName ?? '').toLowerCase().trim();
+        if ((pShopId.isNotEmpty && pShopId == sId) ||
+            (pShopName.isNotEmpty && (pShopName == sName || pShopName.contains(sName) || sName.contains(pShopName)))) {
+          isMatch = true;
+        }
+      }
+
+      if (isMatch) {
+        final double originalPrice = double.tryParse(p.price ?? '') ?? 0.0;
+        final double discountPrice = double.tryParse(p.discountPrice ?? '') ?? 0.0;
+        final double finalPrice = (discountPrice > 0) ? discountPrice : originalPrice;
+        final String img = (p.thumbnailUrl != null && p.thumbnailUrl!.isNotEmpty)
+            ? p.thumbnailUrl!
+            : (p.additionalImages != null && p.additionalImages!.isNotEmpty
+                ? p.additionalImages!.first.image ?? ''
+                : '');
+        matched.add({
+          'id': p.id?.toString() ?? '',
+          'name': p.name ?? 'Organic Product',
+          'origin': p.origin ?? p.shop?.name ?? p.shopName ?? (storeName ?? 'Local Store'),
+          'price': '€${finalPrice.toStringAsFixed(2)}',
+          'imageUrl': img.isNotEmpty
+              ? img
+              : 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop',
+          'category': p.category?.name ?? 'Fresh Produce',
+          'description': p.description ?? '',
+          'stock': specificStock ?? p.stock ?? 10,
+        });
+      }
+    }
+
+    // 4. Fallback: If no products were explicitly mapped to this store, populate from active API products
+    if (matched.isEmpty && allProds.isNotEmpty) {
+      for (var p in allProds) {
+        final double originalPrice = double.tryParse(p.price ?? '') ?? 0.0;
+        final double discountPrice = double.tryParse(p.discountPrice ?? '') ?? 0.0;
+        final double finalPrice = (discountPrice > 0) ? discountPrice : originalPrice;
+        final String img = (p.thumbnailUrl != null && p.thumbnailUrl!.isNotEmpty)
+            ? p.thumbnailUrl!
+            : (p.additionalImages != null && p.additionalImages!.isNotEmpty
+                ? p.additionalImages!.first.image ?? ''
+                : '');
+        matched.add({
+          'id': p.id?.toString() ?? '',
+          'name': p.name ?? 'Organic Product',
+          'origin': p.origin ?? p.shop?.name ?? p.shopName ?? (storeName ?? 'Local Store'),
+          'price': '€${finalPrice.toStringAsFixed(2)}',
+          'imageUrl': img.isNotEmpty
+              ? img
+              : 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop',
+          'category': p.category?.name ?? 'Fresh Produce',
+          'description': p.description ?? '',
+          'stock': p.stock ?? 10,
+        });
+      }
+    }
+
+    return matched;
   }
 
   @override
   void dispose() {
     _searchController.dispose();
     _storesRx.dispose();
+    _productSubscription?.cancel();
+    _clockTimer?.cancel();
     super.dispose();
+  }
+
+  void _centerOnShop(Map<String, dynamic> shop) {
+    final pos = _getStoreLatLng(shop);
+    _mapController.move(pos, 15.2);
+  }
+
+  void _selectAndShowOnMap(Map<String, dynamic> shop) {
+    setState(() {
+      _selectedShop = shop;
+      _viewMode = 'map';
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _centerOnShop(shop);
+    });
   }
 
   Widget _buildStoreThumbnail(String? url, {double size = 44}) {
@@ -675,19 +745,46 @@ class _ShopMapScreenState extends State<ShopMapScreen> {
                     SizedBox(height: 12.h),
                     Row(
                       children: [
-                        Container(
-                          padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
-                          decoration: BoxDecoration(
-                            color: Colors.green.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(6.r),
-                          ),
-                          child: Text(
-                            shop['status'] ?? 'Open Now • Closes 21:00',
-                            style: TextStyle(fontSize: 11.sp, color: Colors.green.shade800, fontWeight: FontWeight.w600),
+                        Expanded(
+                          child: Builder(
+                            builder: (context) {
+                              final statusInfo = StoreRealtimeStatus.calculate(shop);
+                              return Align(
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                                  decoration: BoxDecoration(
+                                    color: statusInfo.backgroundColor,
+                                    borderRadius: BorderRadius.circular(6.r),
+                                    border: Border.all(color: statusInfo.textColor.withValues(alpha: 0.2)),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(statusInfo.icon, size: 12.sp, color: statusInfo.textColor),
+                                      SizedBox(width: 4.w),
+                                      Flexible(
+                                        child: Text(
+                                          statusInfo.statusText,
+                                          style: TextStyle(
+                                            fontSize: 11.sp,
+                                            color: statusInfo.textColor,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
-                        const Spacer(),
+                        SizedBox(width: 8.w),
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
                               '${products.length} Products',
@@ -711,12 +808,7 @@ class _ShopMapScreenState extends State<ShopMapScreen> {
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.r)),
                               padding: EdgeInsets.symmetric(vertical: 8.h),
                             ),
-                            onPressed: () {
-                              setState(() {
-                                _selectedShop = shop;
-                                _viewMode = 'map';
-                              });
-                            },
+                            onPressed: () => _selectAndShowOnMap(shop),
                             icon: const Icon(Icons.map_outlined, size: 16),
                             label: const Text('View on Map', style: TextStyle(fontSize: 12)),
                           ),
@@ -750,300 +842,591 @@ class _ShopMapScreenState extends State<ShopMapScreen> {
   }
 
   Widget _buildMapView(List<Map<String, dynamic>> shops, Color primaryColor) {
-    return Column(
-      children: [
-        // Map view mock
-        Expanded(
-          flex: 3,
-          child: Container(
-            margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE3ECD5),
-              borderRadius: BorderRadius.circular(20.r),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
-                  blurRadius: 10,
-                )
-              ],
-            ),
-            child: Stack(
-              children: [
-                CustomPaint(
-                  size: Size.infinite,
-                  painter: MapBackgroundPainter(),
+    final LatLng initialCenter = _selectedShop != null
+        ? _getStoreLatLng(_selectedShop!)
+        : (shops.isNotEmpty ? _getStoreLatLng(shops.first) : const LatLng(23.7465, 90.3854));
+
+    return Container(
+      margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE8ECE9),
+        borderRadius: BorderRadius.circular(20.r),
+        border: Border.all(color: Colors.grey.shade300, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          )
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(19.r),
+        child: Stack(
+          children: [
+            // 1. Real-Time OpenStreetMap (Full-Height Canvas)
+            Positioned.fill(
+              child: FlutterMap(
+                mapController: _mapController,
+                options: MapOptions(
+                  initialCenter: initialCenter,
+                  initialZoom: 14.0,
+                  minZoom: 4.0,
+                  maxZoom: 18.0,
                 ),
-                ...shops.map((shop) {
-                  final isSelected = _selectedShop == shop;
-                  return Positioned(
-                    left: normalizeLng(shop['lng']) * 300.w + 20.w,
-                    top: normalizeLat(shop['lat']) * 200.h + 20.h,
-                    child: GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _selectedShop = shop;
-                        });
-                      },
-                      child: AnimatedScale(
-                        scale: isSelected ? 1.3 : 1.0,
-                        duration: const Duration(milliseconds: 200),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: EdgeInsets.all(4.r),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(8.r),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Colors.black12,
+                children: [
+                  TileLayer(
+                    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    userAgentPackageName: 'com.elarbol.app',
+                    maxZoom: 19,
+                  ),
+                  MarkerLayer(
+                    markers: shops.map((shop) {
+                      final isSelected = _selectedShop != null &&
+                          (_selectedShop!['id'] == shop['id'] || _selectedShop!['name'] == shop['name']);
+                      final pos = _getStoreLatLng(shop);
+                      final String storeName = shop['name'] ?? 'Store';
+
+                      final statusInfo = StoreRealtimeStatus.calculate(shop);
+                      return Marker(
+                        point: pos,
+                        width: 110.w,
+                        height: 68.h,
+                        child: GestureDetector(
+                          onTap: () {
+                            setState(() {
+                              _selectedShop = shop;
+                            });
+                            _mapController.move(pos, 15.2);
+                          },
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 3.h),
+                                decoration: BoxDecoration(
+                                  color: isSelected ? primaryColor : Colors.white,
+                                  borderRadius: BorderRadius.circular(8.r),
+                                  border: Border.all(
+                                    color: isSelected ? Colors.white : primaryColor,
+                                    width: 1,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Colors.black26,
+                                      blurRadius: 4,
+                                      offset: Offset(0, 2),
+                                    )
+                                  ],
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 6.r,
+                                      height: 6.r,
+                                      decoration: BoxDecoration(
+                                        color: statusInfo.isOpen ? const Color(0xFF00C853) : const Color(0xFFFF5252),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    SizedBox(width: 4.w),
+                                    Flexible(
+                                      child: Text(
+                                        storeName,
+                                        style: TextStyle(
+                                          fontSize: 9.sp,
+                                          fontWeight: FontWeight.bold,
+                                          color: isSelected ? Colors.white : primaryColor,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                Icons.location_on,
+                                color: isSelected ? Colors.red.shade600 : primaryColor,
+                                size: isSelected ? 34.r : 28.r,
+                                shadows: const [
+                                  Shadow(
+                                    color: Colors.black38,
                                     blurRadius: 4,
+                                    offset: Offset(0, 2),
                                   )
                                 ],
                               ),
-                              child: Text(
-                                shop['name'],
-                                style: TextStyle(
-                                  fontSize: 8.sp,
-                                  fontWeight: FontWeight.bold,
-                                  color: primaryColor,
-                                ),
-                              ),
-                            ),
-                            Icon(
-                              Icons.location_on,
-                              color: isSelected ? Colors.red : primaryColor,
-                              size: 32.r,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-                Positioned(
-                  bottom: 16.h,
-                  right: 16.w,
-                  child: FloatingActionButton.small(
-                    onPressed: () {
-                      if (_selectedShop != null) {
-                        _launchDirections(_selectedShop!);
-                      }
-                    },
-                    backgroundColor: Colors.white,
-                    foregroundColor: primaryColor,
-                    child: const Icon(Icons.my_location),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // Selected Shop Detail & Inventory
-        if (_selectedShop != null)
-          Expanded(
-            flex: 4,
-            child: Container(
-              margin: EdgeInsets.all(16.r),
-              padding: EdgeInsets.all(16.r),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20.r),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.03),
-                    blurRadius: 10,
-                  )
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _buildStoreThumbnail(_selectedShop!['image'], size: 44),
-                      SizedBox(width: 10.w),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _selectedShop!['name'],
-                              style: TextStyle(
-                                fontFamily: 'Poppins',
-                                fontSize: 16.sp,
-                                fontWeight: FontWeight.bold,
-                                color: const Color(0xFF151E13),
-                              ),
-                            ),
-                            Text(
-                              _selectedShop!['address'],
-                              style: TextStyle(
-                                fontSize: 11.sp,
-                                color: const Color(0xFF6D7A73),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
-                        decoration: BoxDecoration(
-                          color: primaryColor.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(10.r),
-                        ),
-                        child: Text(
-                          '${_selectedShop!['distance']} km',
-                          style: TextStyle(
-                            fontSize: 12.sp,
-                            fontWeight: FontWeight.bold,
-                            color: primaryColor,
+                            ],
                           ),
                         ),
-                      ),
-                      SizedBox(width: 4.w),
-                      IconButton(
-                        onPressed: () => _launchDirections(_selectedShop!),
-                        icon: Icon(Icons.directions, color: primaryColor),
-                        tooltip: 'Open in Google Maps',
-                      ),
-                    ],
+                      );
+                    }).toList(),
                   ),
-                  const Divider(height: 20),
-                  Text(
-                    "Available Products & Live Prices",
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 13.sp,
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF151E13),
+                ],
+              ),
+            ),
+
+            // 2. Floating Map Controls: Store count tag
+            Positioned(
+              top: 12.h,
+              left: 12.w,
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.95),
+                  borderRadius: BorderRadius.circular(20.r),
+                  boxShadow: const [
+                    BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 2)),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.storefront_rounded, size: 14.sp, color: primaryColor),
+                    SizedBox(width: 4.w),
+                    Text(
+                      '${shops.length} Active Stores',
+                      style: TextStyle(
+                        fontSize: 11.sp,
+                        fontWeight: FontWeight.bold,
+                        color: const Color(0xFF151E13),
+                      ),
                     ),
+                  ],
+                ),
+              ),
+            ),
+
+            // 3. Floating Zoom In / Zoom Out Controls & Re-center
+            Positioned(
+              top: 12.h,
+              right: 12.w,
+              child: Column(
+                children: [
+                  _buildMapCircleBtn(
+                    icon: Icons.add,
+                    onTap: () {
+                      final currentZoom = _mapController.camera.zoom;
+                      _mapController.move(_mapController.camera.center, currentZoom + 1);
+                    },
                   ),
-                  SizedBox(height: 8.h),
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: (_selectedShop!['products'] as List).length,
-                      itemBuilder: (context, index) {
-                        final product = _selectedShop!['products'][index];
-                        return InkWell(
-                          onTap: () {
-                            Get.to(() => ProductDetailsScreen(
-                                  id: product['id']?.toString(),
-                                  name: product['name'],
-                                  origin: product['origin'],
-                                  price: product['price'],
-                                  imageUrl: product['imageUrl'],
-                                  description: product['description'],
-                                  category: product['category'],
-                                ));
-                          },
-                          child: Container(
-                            margin: EdgeInsets.only(bottom: 8.h),
-                            padding: EdgeInsets.all(8.r),
-                            decoration: BoxDecoration(
-                              border: Border.all(color: Colors.grey.shade100),
-                              borderRadius: BorderRadius.circular(12.r),
-                            ),
-                            child: Row(
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  child: CachedNetworkImage(
-                                    imageUrl: product['imageUrl'],
-                                    width: 48.w,
-                                    height: 48.w,
-                                    fit: BoxFit.cover,
-                                    placeholder: (context, url) => Container(
-                                      color: Colors.grey.shade100,
-                                      width: 48.w,
-                                      height: 48.w,
-                                      child: const Center(
-                                        child: SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF00694C)),
+                  SizedBox(height: 6.h),
+                  _buildMapCircleBtn(
+                    icon: Icons.remove,
+                    onTap: () {
+                      final currentZoom = _mapController.camera.zoom;
+                      _mapController.move(_mapController.camera.center, currentZoom - 1);
+                    },
+                  ),
+                  SizedBox(height: 6.h),
+                  _buildMapCircleBtn(
+                    icon: Icons.my_location,
+                    onTap: () {
+                      if (_selectedShop != null) {
+                        _centerOnShop(_selectedShop!);
+                      } else if (shops.isNotEmpty) {
+                        _centerOnShop(shops.first);
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+
+            // 4. Draggable Bottom Sheet (Pulls Up smoothly to View All Products!)
+            if (_selectedShop != null)
+              DraggableScrollableSheet(
+                initialChildSize: 0.40,
+                minChildSize: 0.18,
+                maxChildSize: 0.90,
+                snap: true,
+                snapSizes: const [0.18, 0.40, 0.90],
+                builder: (BuildContext context, ScrollController scrollController) {
+                  final storeProducts = _getProductsForStore(_selectedShop!['id'], _selectedShop!['name']);
+                  final statusInfo = StoreRealtimeStatus.calculate(_selectedShop!);
+
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.12),
+                          blurRadius: 16,
+                          offset: const Offset(0, -4),
+                        ),
+                      ],
+                    ),
+                    child: CustomScrollView(
+                      controller: scrollController,
+                      slivers: [
+                        // Drag Handle & Store Header Info
+                        SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Drag Handle Pill Indicator
+                              Center(
+                                child: Container(
+                                  margin: EdgeInsets.only(top: 10.h, bottom: 8.h),
+                                  width: 44.w,
+                                  height: 4.5.h,
+                                  decoration: BoxDecoration(
+                                    color: Colors.grey.shade300,
+                                    borderRadius: BorderRadius.circular(4.r),
+                                  ),
+                                ),
+                              ),
+
+                              // Store Header Info
+                              Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 4.h),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    _buildStoreThumbnail(_selectedShop!['image'], size: 44),
+                                    SizedBox(width: 10.w),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            _selectedShop!['name'],
+                                            style: TextStyle(
+                                              fontFamily: 'Poppins',
+                                              fontSize: 16.sp,
+                                              fontWeight: FontWeight.bold,
+                                              color: const Color(0xFF151E13),
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          Text(
+                                            _selectedShop!['address'],
+                                            style: TextStyle(
+                                              fontSize: 11.sp,
+                                              color: const Color(0xFF6D7A73),
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          SizedBox(height: 4.h),
+                                          Container(
+                                            padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                                            decoration: BoxDecoration(
+                                              color: statusInfo.backgroundColor,
+                                              borderRadius: BorderRadius.circular(4.r),
+                                              border: Border.all(color: statusInfo.textColor.withValues(alpha: 0.2)),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(statusInfo.icon, size: 10.sp, color: statusInfo.textColor),
+                                                SizedBox(width: 3.w),
+                                                Flexible(
+                                                  child: Text(
+                                                    statusInfo.statusText,
+                                                    style: TextStyle(
+                                                      fontSize: 10.sp,
+                                                      fontWeight: FontWeight.bold,
+                                                      color: statusInfo.textColor,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
+                                      decoration: BoxDecoration(
+                                        color: primaryColor.withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(10.r),
+                                      ),
+                                      child: Text(
+                                        '${_selectedShop!['distance']} km',
+                                        style: TextStyle(
+                                          fontSize: 12.sp,
+                                          fontWeight: FontWeight.bold,
+                                          color: primaryColor,
                                         ),
                                       ),
                                     ),
-                                    errorWidget: (context, url, error) => const Icon(Icons.grass, color: Color(0xFF00694C)),
-                                  ),
+                                    SizedBox(width: 4.w),
+                                    IconButton(
+                                      onPressed: () => _launchDirections(_selectedShop!),
+                                      icon: Icon(Icons.directions, color: primaryColor),
+                                      tooltip: 'Open in Google Maps',
+                                    ),
+                                  ],
                                 ),
-                                SizedBox(width: 12.w),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        product['name'],
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13.sp,
-                                          color: const Color(0xFF151E13),
-                                        ),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
+                              ),
+
+                              const Divider(height: 16),
+
+                              // Section Title & Store Details Button
+                              Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 16.w),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              "Available Products & Live Prices",
+                                              style: TextStyle(
+                                                fontFamily: 'Poppins',
+                                                fontSize: 13.sp,
+                                                fontWeight: FontWeight.bold,
+                                                color: const Color(0xFF151E13),
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          SizedBox(width: 6.w),
+                                          Container(
+                                            padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                                            decoration: BoxDecoration(
+                                              color: primaryColor.withValues(alpha: 0.1),
+                                              borderRadius: BorderRadius.circular(10.r),
+                                            ),
+                                            child: Text(
+                                              '${storeProducts.length}',
+                                              style: TextStyle(
+                                                fontSize: 11.sp,
+                                                fontWeight: FontWeight.bold,
+                                                color: primaryColor,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                      SizedBox(height: 2.h),
-                                      Text(
-                                        product['origin'] ?? product['category'] ?? '',
-                                        style: TextStyle(
-                                          fontSize: 11.sp,
-                                          color: const Color(0xFF6D7A73),
-                                        ),
+                                    ),
+                                    SizedBox(width: 8.w),
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 4.h),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                       ),
-                                    ],
-                                  ),
+                                      onPressed: () {
+                                        Get.to(() => StoreDetailsScreen(
+                                              store: {
+                                                ..._selectedShop!,
+                                                'products': storeProducts,
+                                              },
+                                            ));
+                                      },
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            'Store Page',
+                                            style: TextStyle(
+                                              fontSize: 12.sp,
+                                              color: primaryColor,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                          SizedBox(width: 2.w),
+                                          Icon(Icons.arrow_forward_ios_rounded, size: 10.sp, color: primaryColor),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                Text(
-                                  product['price'],
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14.sp,
-                                    color: primaryColor,
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                              SizedBox(height: 4.h),
+                            ],
                           ),
-                        );
-                      },
+                        ),
+
+                        // Products List
+                        SliverPadding(
+                          padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 4.h),
+                          sliver: storeProducts.isEmpty
+                              ? SliverToBoxAdapter(
+                                  child: Center(
+                                    child: Padding(
+                                      padding: EdgeInsets.all(24.r),
+                                      child: Text(
+                                        'No products available for this store',
+                                        style: TextStyle(
+                                          fontSize: 12.sp,
+                                          color: Colors.grey.shade600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : SliverList(
+                                  delegate: SliverChildBuilderDelegate(
+                                    (context, index) {
+                                      final product = storeProducts[index];
+                                      final int stock = product['stock'] is int
+                                          ? product['stock']
+                                          : (int.tryParse(product['stock']?.toString() ?? '10') ?? 10);
+                                      final bool isOutOfStock = stock <= 0;
+
+                                      return InkWell(
+                                        onTap: () {
+                                          Get.to(() => ProductDetailsScreen(
+                                                id: product['id']?.toString(),
+                                                name: product['name']?.toString() ?? 'Organic Product',
+                                                origin: product['origin']?.toString() ?? 'Spain',
+                                                price: product['price']?.toString() ?? '€4.50',
+                                                imageUrl: product['imageUrl']?.toString() ?? '',
+                                                description: product['description']?.toString() ?? '',
+                                                category: product['category']?.toString() ?? 'Fresh Produce',
+                                                stock: stock,
+                                              ));
+                                        },
+                                        child: Container(
+                                          margin: EdgeInsets.only(bottom: 8.h),
+                                          padding: EdgeInsets.all(8.r),
+                                          decoration: BoxDecoration(
+                                            border: Border.all(
+                                              color: isOutOfStock ? Colors.red.shade100 : Colors.grey.shade100,
+                                            ),
+                                            borderRadius: BorderRadius.circular(12.r),
+                                            color: isOutOfStock ? Colors.red.withValues(alpha: 0.02) : Colors.white,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              ClipRRect(
+                                                borderRadius: BorderRadius.circular(8.r),
+                                                child: CachedNetworkImage(
+                                                  imageUrl: product['imageUrl'] ?? '',
+                                                  width: 48.w,
+                                                  height: 48.w,
+                                                  fit: BoxFit.cover,
+                                                  placeholder: (context, url) => Container(
+                                                    color: Colors.grey.shade100,
+                                                    width: 48.w,
+                                                    height: 48.w,
+                                                    child: Center(
+                                                      child: SizedBox(
+                                                        width: 16,
+                                                        height: 16,
+                                                        child: CircularProgressIndicator(strokeWidth: 2, color: primaryColor),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  errorWidget: (context, url, error) => Container(
+                                                    color: Colors.grey.shade100,
+                                                    width: 48.w,
+                                                    height: 48.w,
+                                                    child: Icon(Icons.shopping_bag_outlined, color: primaryColor, size: 22.r),
+                                                  ),
+                                                ),
+                                              ),
+                                              SizedBox(width: 12.w),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      product['name'] ?? '',
+                                                      style: TextStyle(
+                                                        fontWeight: FontWeight.bold,
+                                                        fontSize: 13.sp,
+                                                        color: isOutOfStock ? Colors.grey.shade700 : const Color(0xFF151E13),
+                                                      ),
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                    SizedBox(height: 2.h),
+                                                    Row(
+                                                      children: [
+                                                        Expanded(
+                                                          child: Text(
+                                                            product['origin'] ?? product['category'] ?? '',
+                                                            style: TextStyle(
+                                                              fontSize: 11.sp,
+                                                              color: const Color(0xFF6D7A73),
+                                                            ),
+                                                            maxLines: 1,
+                                                            overflow: TextOverflow.ellipsis,
+                                                          ),
+                                                        ),
+                                                        if (isOutOfStock)
+                                                          Container(
+                                                            padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.h),
+                                                            decoration: BoxDecoration(
+                                                              color: Colors.red.withValues(alpha: 0.1),
+                                                              borderRadius: BorderRadius.circular(4.r),
+                                                            ),
+                                                            child: Text(
+                                                              'Out of stock',
+                                                              style: TextStyle(
+                                                                fontSize: 9.sp,
+                                                                fontWeight: FontWeight.bold,
+                                                                color: Colors.red.shade700,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              SizedBox(width: 8.w),
+                                              Text(
+                                                product['price'].toString().startsWith('€') || product['price'].toString().startsWith('\$')
+                                                    ? product['price'].toString()
+                                                    : '€${product['price']}',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 13.sp,
+                                                  color: isOutOfStock ? Colors.grey : primaryColor,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    childCount: storeProducts.length,
+                                  ),
+                                ),
+                        ),
+
+                        // Extra bottom padding
+                        SliverToBoxAdapter(
+                          child: SizedBox(height: 48.h),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
+                  );
+                },
               ),
-            ),
-          ),
-      ],
+          ],
+        ),
+      ),
     );
   }
-}
 
-class MapBackgroundPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final parkPaint = Paint()..color = const Color(0xFFD5E5BF);
-    final roadPaint = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 8
-      ..style = PaintingStyle.stroke;
-
-    canvas.drawCircle(Offset(size.width * 0.3, size.height * 0.4), 60, parkPaint);
-    canvas.drawCircle(Offset(size.width * 0.8, size.height * 0.7), 40, parkPaint);
-
-    final road1 = Path();
-    road1.moveTo(0, size.height * 0.2);
-    road1.lineTo(size.width, size.height * 0.5);
-    canvas.drawPath(road1, roadPaint);
-
-    final road2 = Path();
-    road2.moveTo(size.width * 0.5, 0);
-    road2.quadraticBezierTo(size.width * 0.4, size.height * 0.5, size.width * 0.6, size.height);
-    canvas.drawPath(road2, roadPaint);
+  Widget _buildMapCircleBtn({required IconData icon, required VoidCallback onTap}) {
+    return Material(
+      color: Colors.white.withValues(alpha: 0.95),
+      shape: const CircleBorder(),
+      elevation: 3,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.all(8.r),
+          child: Icon(icon, color: const Color(0xFF00694C), size: 18.r),
+        ),
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

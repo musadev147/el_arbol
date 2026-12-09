@@ -10,6 +10,7 @@ import '../../../../common_wigdets/no_internet_or_data_widget.dart';
 import '../../customers/orders/data/customer_orders_rx.dart';
 import 'wholesale_order_details_screen.dart';
 import 'package:el_arbol/helpers/di.dart';
+import '../../../../helpers/wholesale_orders_manager.dart';
 
 class WholesaleOrdersScreen extends StatefulWidget {
   const WholesaleOrdersScreen({super.key});
@@ -344,6 +345,7 @@ class _WholesaleOrdersScreenState extends State<WholesaleOrdersScreen> {
         }
       } catch (_) {}
 
+      WholesaleOrdersManager.instance.fetchCurrentOrdersCount();
       setState(() {});
       AppToast.success('Order deleted successfully');
     }
@@ -396,6 +398,7 @@ class _WholesaleOrdersScreenState extends State<WholesaleOrdersScreen> {
 
             final List<dynamic> serverOrders =
                 (snapshot.data is List) ? (snapshot.data as List) : [];
+            WholesaleOrdersManager.instance.updateFromOrdersList(serverOrders);
             final List<dynamic> localOrders =
                 (appData.read('wholesale_placed_orders') is List)
                     ? List<dynamic>.from(appData.read('wholesale_placed_orders'))
@@ -662,17 +665,6 @@ class _WholesaleOrdersScreenState extends State<WholesaleOrdersScreen> {
                                 parsedDate = DateTime.now();
                               }
 
-                              final double total = double.tryParse(
-                                      order['total_amount']?.toString() ??
-                                      order['total']?.toString() ??
-                                      order['cart_subtotal']?.toString() ??
-                                      '0.0') ?? 0.0;
-                              final double adjustments =
-                                  double.tryParse(order['adjustments']?.toString() ?? '0.0') ??
-                                      0.0;
-                              final double refunds =
-                                  double.tryParse(order['refunds']?.toString() ?? '0.0') ?? 0.0;
-
                               // Extract items list
                               List<dynamic> items = [];
                               if (order['items'] is List) {
@@ -682,6 +674,62 @@ class _WholesaleOrdersScreenState extends State<WholesaleOrdersScreen> {
                               } else if (order['products'] is List) {
                                 items = order['products'];
                               }
+
+                              // Calculate item subtotal by summing (unitPrice * qty)
+                              double calculatedItemsSubtotal = 0.0;
+                              for (var it in items) {
+                                if (it is Map) {
+                                  final rawP = it['unit_price'] ??
+                                      it['price'] ??
+                                      it['wholesale_price'] ??
+                                      (it['product'] is Map ? it['product']['price'] : null);
+                                  final p = double.tryParse(rawP
+                                          .toString()
+                                          .replaceAll('€', '')
+                                          .replaceAll('\$', '')
+                                          .trim()) ??
+                                      0.0;
+                                  final q = double.tryParse(it['quantity']?.toString() ??
+                                          it['qty']?.toString() ??
+                                          '1') ??
+                                      1.0;
+                                  calculatedItemsSubtotal += (p * q);
+                                }
+                              }
+
+                              final rawSubtotal = order['subtotal'] ?? order['cart_subtotal'];
+                              final double itemsSubtotal = (rawSubtotal != null &&
+                                      double.tryParse(rawSubtotal.toString()) != null)
+                                  ? double.parse(rawSubtotal.toString())
+                                  : calculatedItemsSubtotal;
+
+                              final double discount = double.tryParse(
+                                      order['discount']?.toString() ??
+                                          order['discount_amount']?.toString() ??
+                                          '0.0') ??
+                                  0.0;
+                              final double shipping = double.tryParse(
+                                      order['shipping']?.toString() ??
+                                          order['shipping_fee']?.toString() ??
+                                          order['delivery_fee']?.toString() ??
+                                          '0.0') ??
+                                  0.0;
+                              final double tax = double.tryParse(
+                                      order['tax']?.toString() ??
+                                          order['vat']?.toString() ??
+                                          '0.0') ??
+                                  0.0;
+                              final double adjustments =
+                                  double.tryParse(order['adjustments']?.toString() ?? '0.0') ??
+                                      0.0;
+                              final double refunds =
+                                  double.tryParse(order['refunds']?.toString() ?? '0.0') ?? 0.0;
+
+                              final rawTotal = order['total_amount'] ?? order['total'];
+                              final double netTotal = (rawTotal != null &&
+                                      double.tryParse(rawTotal.toString()) != null)
+                                  ? double.parse(rawTotal.toString())
+                                  : (itemsSubtotal - discount + shipping + tax + adjustments - refunds);
 
                               final itemsCount = items.isNotEmpty
                                   ? items.length
@@ -799,25 +847,31 @@ class _WholesaleOrdersScreenState extends State<WholesaleOrdersScreen> {
                                                             ? (it['product']['name'] ?? it['product']['title'])
                                                             : null) ??
                                                         'Product';
-                                                    final qty = it['quantity'] ?? it['qty'] ?? 1;
+                                                    final qtyVal = it['quantity'] ?? it['qty'] ?? 1;
+                                                    final double qty = double.tryParse(qtyVal.toString()) ?? 1.0;
                                                     final unit = it['size_name'] ?? it['unit'] ?? 'kg';
                                                     final rawP = it['unit_price'] ??
                                                         it['price'] ??
                                                         it['wholesale_price'] ??
                                                         (it['product'] is Map ? it['product']['price'] : null);
-                                                    final parsedPrice = rawP != null
-                                                        ? double.tryParse(rawP
-                                                            .toString()
-                                                            .replaceAll('€', '')
-                                                            .replaceAll('\$', '')
-                                                            .trim())
-                                                        : null;
-                                                    final priceVal = parsedPrice != null
-                                                        ? '€ ${parsedPrice.toStringAsFixed(2)}'
-                                                        : '';
+                                                    final double unitPrice = rawP != null
+                                                        ? (double.tryParse(rawP
+                                                                .toString()
+                                                                .replaceAll('€', '')
+                                                                .replaceAll('\$', '')
+                                                                .trim()) ??
+                                                            0.0)
+                                                        : 0.0;
+                                                    final double lineTotal = it['line_total'] != null
+                                                        ? (double.tryParse(it['line_total']
+                                                                .toString()
+                                                                .replaceAll('€', '')
+                                                                .trim()) ??
+                                                            (unitPrice * qty))
+                                                        : (unitPrice * qty);
 
                                                     return Padding(
-                                                      padding: EdgeInsets.symmetric(vertical: 2.h),
+                                                      padding: EdgeInsets.symmetric(vertical: 2.5.h),
                                                       child: Row(
                                                         children: [
                                                           Container(
@@ -841,24 +895,22 @@ class _WholesaleOrdersScreenState extends State<WholesaleOrdersScreen> {
                                                             ),
                                                           ),
                                                           Text(
-                                                            '$qty $unit',
+                                                            '${qty.toInt() == qty ? qty.toInt() : qty} $unit  •  €${unitPrice.toStringAsFixed(2)}/$unit',
                                                             style: GoogleFonts.inter(
                                                               fontSize: 11.sp,
-                                                              fontWeight: FontWeight.w600,
-                                                              color: Colors.grey.shade700,
+                                                              fontWeight: FontWeight.w500,
+                                                              color: Colors.grey.shade600,
                                                             ),
                                                           ),
-                                                          if (priceVal.isNotEmpty) ...[
-                                                            SizedBox(width: 8.w),
-                                                            Text(
-                                                              priceVal,
-                                                              style: GoogleFonts.inter(
-                                                                fontSize: 11.sp,
-                                                                fontWeight: FontWeight.bold,
-                                                                color: primaryColor,
-                                                              ),
+                                                          SizedBox(width: 8.w),
+                                                          Text(
+                                                            '€${lineTotal.toStringAsFixed(2)}',
+                                                            style: GoogleFonts.inter(
+                                                              fontSize: 11.sp,
+                                                              fontWeight: FontWeight.bold,
+                                                              color: primaryColor,
                                                             ),
-                                                          ],
+                                                          ),
                                                         ],
                                                       ),
                                                     );
@@ -870,7 +922,74 @@ class _WholesaleOrdersScreenState extends State<WholesaleOrdersScreen> {
 
                                           const Divider(height: 20),
 
-                                          // Admin Adjustments Details if any
+                                          // Breakdown details (Subtotal, discount, shipping, adjustments)
+                                          if (discount > 0 || shipping > 0) ...[
+                                            Row(
+                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                              children: [
+                                                Text(
+                                                  'Items Subtotal',
+                                                  style: GoogleFonts.inter(
+                                                      fontSize: 11.5.sp,
+                                                      color: Colors.grey.shade600),
+                                                ),
+                                                Text(
+                                                  '€ ${itemsSubtotal.toStringAsFixed(2)}',
+                                                  style: GoogleFonts.inter(
+                                                      fontSize: 11.5.sp,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: Colors.grey.shade800),
+                                                )
+                                              ],
+                                            ),
+                                            SizedBox(height: 3.h),
+                                          ],
+
+                                          if (discount > 0) ...[
+                                            Row(
+                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                              children: [
+                                                Text(
+                                                  'Coupon Discount',
+                                                  style: GoogleFonts.inter(
+                                                      fontSize: 11.5.sp,
+                                                      color: primaryColor,
+                                                      fontWeight: FontWeight.w500),
+                                                ),
+                                                Text(
+                                                  '-€ ${discount.toStringAsFixed(2)}',
+                                                  style: GoogleFonts.inter(
+                                                      fontSize: 11.5.sp,
+                                                      color: primaryColor,
+                                                      fontWeight: FontWeight.bold),
+                                                )
+                                              ],
+                                            ),
+                                            SizedBox(height: 3.h),
+                                          ],
+
+                                          if (shipping > 0) ...[
+                                            Row(
+                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                              children: [
+                                                Text(
+                                                  'Freight & Delivery',
+                                                  style: GoogleFonts.inter(
+                                                      fontSize: 11.5.sp,
+                                                      color: Colors.grey.shade600),
+                                                ),
+                                                Text(
+                                                  '+€ ${shipping.toStringAsFixed(2)}',
+                                                  style: GoogleFonts.inter(
+                                                      fontSize: 11.5.sp,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: Colors.grey.shade800),
+                                                )
+                                              ],
+                                            ),
+                                            SizedBox(height: 3.h),
+                                          ],
+
                                           if (adjustments != 0.0) ...[
                                             Row(
                                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -930,7 +1049,7 @@ class _WholesaleOrdersScreenState extends State<WholesaleOrdersScreen> {
                                                 ),
                                               ),
                                               Text(
-                                                '€ ${(total + adjustments - refunds).toStringAsFixed(2)}',
+                                                '€ ${netTotal.toStringAsFixed(2)}',
                                                 style: GoogleFonts.inter(
                                                   fontSize: 15.sp,
                                                   fontWeight: FontWeight.bold,

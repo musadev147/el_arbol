@@ -15,6 +15,13 @@ final class NetworkConstants {
 
 final class Endpoints {
   Endpoints._();
+
+  static const String updatedApiBaseUrl =
+      'https://backend.elarbolfrutal.es/api/';
+
+  static String _updatedApi(String path) =>
+      Uri.parse(updatedApiBaseUrl).resolve(path).toString();
+
   //backend_url
   // App Url
 
@@ -22,7 +29,7 @@ final class Endpoints {
     if (role != null) {
       final r = role.toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
       if (r == 'wholesale' || r == 'wholesales' || r == 'wholesaler' || r == 'wholesalers' || r == 'b2b') {
-        return 'wholesale/auth/register/';
+        return _updatedApi('wholesale/auth/register/');
       }
     }
     return 'auth/register/';
@@ -32,16 +39,18 @@ final class Endpoints {
     if (role != null) {
       final r = role.toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
       if (r == 'wholesale' || r == 'wholesales' || r == 'wholesaler' || r == 'wholesalers' || r == 'b2b') {
-        return 'wholesale/auth/login/';
+        return _updatedApi('wholesale/auth/login/');
       }
     }
     return 'auth/login/';
   }
-  static String refreshToken() => "auth/token/refresh/";
+  static String refreshToken({bool wholesale = false}) =>
+      wholesale ? "wholesale/auth/refresh/" : "auth/token/refresh/";
   static String forgetPasswordSendOtp() => "auth/password-reset/send-otp/";
   static String passwordResetVerify() => "auth/password-reset/verify/";
-  static String getProducts() => "products/products/";
-  static String getCategories() => "products/categories/";
+  static String getProducts() => _updatedApi("products/products/");
+  static String createProduct() => "products/products/";
+  static String getCategories() => _updatedApi("products/categories/");
   static String wishlist() => "auth/wishlist/";
   static String wishlistDelete(String productId) => "auth/wishlist/$productId/";
   static String otpVerify() => "/auth/verify-email";
@@ -67,19 +76,30 @@ final class Endpoints {
   static String customerAddress(String id) => "auth/addresses/$id/";
 
   // Customer Orders
-  static String customerOrders() => "orders/";
-  static String customerOrderDetails(String id) => "orders/$id/";
-  static String createOrder() => "orders/";
+  static String customerOrders() => _updatedApi("orders/");
+  static String customerOrderDetails(String id) => _updatedApi("orders/$id/");
+  static String createOrder() => _updatedApi("orders/");
+  static String hideOrders() => _updatedApi("orders/hide-orders/");
+  static String checkoutDeliveryAddress() =>
+      _updatedApi("orders/checkout/delivery-address/");
+  static String checkoutDeliveryWindow() =>
+      _updatedApi("orders/checkout/delivery-window/");
+  static String checkoutPaymentMethod() =>
+      _updatedApi("orders/checkout/payment-method/");
+  static String checkoutSummary() => _updatedApi("orders/checkout/summary/");
+  static String checkoutConfirm() => _updatedApi("orders/checkout/confirm/");
   static String submitOrder() => "orders/submit/";
   static String calculateShipping() => "orders/shipping/calculate/";
   static String validateCoupon() => "orders/coupons/validate/";
-  static String confirmPayment() => "orders/confirm-payment/";
+  static String confirmPayment() => _updatedApi("orders/confirm-payment/");
   static String orderInvoice(String orderNumber) => "orders/invoice/$orderNumber/";
   static String shippingMethods() => "orders/shipping-methods/";
-  static String getBasket() => "orders/basket/";
-  static String addBasketItem() => "orders/basket/items/";
-  static String updateBasketItem(String id) => "orders/basket/items/$id/";
-  static String deleteBasketItem(String id) => "orders/basket/items/$id/";
+  static String getBasket() => _updatedApi("orders/basket/");
+  static String addBasketItem() => _updatedApi("orders/basket/items/");
+  static String updateBasketItem(String id) =>
+      _updatedApi("orders/basket/items/$id/");
+  static String deleteBasketItem(String id) =>
+      _updatedApi("orders/basket/items/$id/");
   static String cancelCheckout() => "orders/checkout/cancel/";
   static String getStores() => "fulfillment/stores/";
 
@@ -218,11 +238,14 @@ final class Endpoints {
   static String getAllTenantDropDown() => "/all-tenants/index";
 
   // Wholesale Auth & Profile
-  static String wholesaleProfile() => "wholesale/profile/";
+  static String wholesaleProfile() => _updatedApi("wholesale/profile/");
   static String wholesaleProfileImage() => "wholesale/profile/image/";
-  static String wholesalePasswordResetSendOtp() => "wholesale/auth/password-reset/send-otp/";
-  static String wholesaleChangePassword() => "wholesale/auth/change-password/";
-  static String wholesalePasswordResetVerify() => "wholesale/auth/password-reset/verify/";
+  static String wholesalePasswordResetSendOtp() =>
+      _updatedApi("wholesale/auth/password-reset/send-otp/");
+  static String wholesaleChangePassword() =>
+      _updatedApi("wholesale/auth/change-password/");
+  static String wholesalePasswordResetVerify() =>
+      _updatedApi("wholesale/auth/password-reset/verify/");
 
   // Wholesale Tickets
   static String wholesaleTickets() => "wholesale/tickets/";

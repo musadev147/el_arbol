@@ -66,6 +66,59 @@ class CustomerOrdersApi {
     }
   }
 
+  Future<dynamic> hideOrders(List<String> orderNumbers) async {
+    final response = await postHttp(
+      Endpoints.hideOrders(),
+      {"order_numbers": orderNumbers},
+    );
+    if (response.statusCode == 200 ||
+        response.statusCode == 201 ||
+        response.statusCode == 204) {
+      return response.data;
+    }
+    throw DataSource.DEFAULT.getFailure();
+  }
+
+  Future<dynamic> saveDeliveryAddress(Map<String, dynamic> data) async {
+    final response = await postHttp(Endpoints.checkoutDeliveryAddress(), data);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return response.data;
+    }
+    throw DataSource.DEFAULT.getFailure();
+  }
+
+  Future<dynamic> saveDeliveryWindow(Map<String, dynamic> data) async {
+    final response = await postHttp(Endpoints.checkoutDeliveryWindow(), data);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return response.data;
+    }
+    throw DataSource.DEFAULT.getFailure();
+  }
+
+  Future<dynamic> savePaymentMethod(Map<String, dynamic> data) async {
+    final response = await postHttp(Endpoints.checkoutPaymentMethod(), data);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return response.data;
+    }
+    throw DataSource.DEFAULT.getFailure();
+  }
+
+  Future<dynamic> getCheckoutSummary() async {
+    final response = await getHttp(Endpoints.checkoutSummary());
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return response.data;
+    }
+    throw DataSource.DEFAULT.getFailure();
+  }
+
+  Future<dynamic> confirmCheckout() async {
+    final response = await postHttp(Endpoints.checkoutConfirm(), {});
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return response.data;
+    }
+    throw DataSource.DEFAULT.getFailure();
+  }
+
   Future<dynamic> submitOrder(Map<String, dynamic> data) async {
     try {
       final response = await postHttp(Endpoints.submitOrder(), data);

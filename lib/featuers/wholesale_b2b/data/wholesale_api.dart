@@ -60,7 +60,7 @@ class WholesaleApi {
 
   Future<dynamic> createProduct(dynamic payload) async {
     try {
-      final response = await postHttp(Endpoints.getProducts(), payload);
+      final response = await postHttp(Endpoints.createProduct(), payload);
       if (response.statusCode == 200 || response.statusCode == 201) {
         return response.data;
       } else {
@@ -93,7 +93,6 @@ class WholesaleApi {
         Endpoints.wholesalePasswordResetSendOtp(),
         {
           "email": email,
-          "type": "WHOLESALE",
         },
       );
       if (response.statusCode != 200) {

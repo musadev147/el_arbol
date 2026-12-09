@@ -86,45 +86,79 @@ class _CustomerAddressesScreenState extends State<CustomerAddressesScreen> {
               final city = addr['city'] ?? '';
               final zip = addr['postcode'] ?? addr['zip_code'] ?? '';
               
-              return Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12.r),
+              return Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14.r),
+                  border: Border.all(color: Colors.grey.shade200, width: 1.2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.03),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
                 child: Padding(
                   padding: EdgeInsets.all(16.r),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Container(
                         padding: EdgeInsets.all(12.r),
                         decoration: BoxDecoration(
-                          color: primaryColor.withOpacity(0.1),
+                          color: primaryColor.withValues(alpha: 0.1),
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.location_on, color: primaryColor),
                       ),
-                      SizedBox(width: 16.w),
+                      SizedBox(width: 14.w),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp)),
+                            Text(
+                              title,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15.sp,
+                                color: const Color(0xFF1E293B),
+                              ),
+                            ),
                             SizedBox(height: 4.h),
-                            Text('$fullAddress, $city - $zip', style: TextStyle(color: Colors.grey.shade600, fontSize: 12.sp)),
+                            Text(
+                              '$fullAddress, $city - $zip',
+                              style: TextStyle(
+                                color: Colors.grey.shade600,
+                                fontSize: 13.sp,
+                                height: 1.3,
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                      Column(
+                      SizedBox(width: 8.w),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            icon: const Icon(Icons.edit, color: Colors.blue),
+                            icon: const Icon(Icons.edit_outlined, color: Colors.blue, size: 22),
                             onPressed: () {
                               Get.to(() => CustomerAddressFormScreen(rx: _rx, address: addr));
                             },
+                            constraints: const BoxConstraints(),
+                            padding: EdgeInsets.all(8.r),
+                            splashRadius: 22.r,
                           ),
+                          SizedBox(width: 4.w),
                           IconButton(
-                            icon: const Icon(Icons.delete, color: Colors.red),
+                            icon: const Icon(Icons.delete_outline_rounded, color: Colors.red, size: 22),
                             onPressed: () {
                               _showDeleteConfirm(id);
                             },
+                            constraints: const BoxConstraints(),
+                            padding: EdgeInsets.all(8.r),
+                            splashRadius: 22.r,
                           ),
                         ],
                       ),
@@ -144,12 +178,19 @@ class _CustomerAddressesScreenState extends State<CustomerAddressesScreen> {
       context: context,
       builder: (context) {
         return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
           title: const Text('Delete Address?'),
           content: const Text('Are you sure you want to delete this address?'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text('Cancel', style: TextStyle(color: Colors.grey.shade700)),
+            ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.r)),
+              ),
               onPressed: () {
                 Navigator.pop(context);
                 _rx.deleteAddress(id);

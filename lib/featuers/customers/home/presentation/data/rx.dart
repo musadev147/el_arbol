@@ -1,6 +1,5 @@
 import 'dart:developer';
 import 'package:dio/dio.dart';
-import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:rxdart/rxdart.dart';
 import '../../../../../../networks/rx_base.dart';
 import '../../../../../common_wigdets/app_toast.dart';
@@ -11,14 +10,20 @@ import 'api.dart';
 
 /// Reactive response handler for fetching customer products.
 class GetProductRx extends RxResponseInt<GetProductModel> {
+  static GetProductRx? _instance;
+  static GetProductRx get instance =>
+      _instance ??= GetProductRx(empty: GetProductModel(), dataFetcher: BehaviorSubject<GetProductModel>());
+
   final api = GetProductApi.instance;
 
   GetProductRx({
     required super.empty,
     required super.dataFetcher,
-  });
+  }) {
+    _instance = this;
+  }
 
-  ValueStream get valueStreamData => dataFetcher.stream;
+  ValueStream<GetProductModel> get valueStreamData => dataFetcher.stream;
 
   /// Fetches products from the remote server.
   Future<void> fetchProducts() async {

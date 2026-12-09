@@ -26,7 +26,16 @@ class PostSignInApi {
 
       if (password.trim().isNotEmpty) {
         data["password"] = password;
-        data["username"] = trimmedEmail;
+        final normalizedRole =
+            role.toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
+        final isWholesale = normalizedRole == 'wholesale' ||
+            normalizedRole == 'wholesales' ||
+            normalizedRole == 'wholesaler' ||
+            normalizedRole == 'wholesalers' ||
+            normalizedRole == 'b2b';
+        if (!isWholesale) {
+          data["username"] = trimmedEmail;
+        }
       }
 
       final endpoint = Endpoints.signIn(role: role);

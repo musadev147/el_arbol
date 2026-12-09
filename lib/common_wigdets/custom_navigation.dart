@@ -9,7 +9,6 @@ import '../featuers/customers/home/presentation/home_screen.dart';
 import '../featuers/customers/home/presentation/shop_map_screen.dart';
 import '../featuers/customers/orders/presentation/customer_orders_screen.dart';
 import '../featuers/customers/home/presentation/customer_profile_screen.dart';
-import '../featuers/customers/orders/presentation/customer_cart_screen.dart';
 import '../featuers/customers/orders/data/customer_orders_rx.dart';
 import '../featuers/customers/profile/profile.dart';
 
@@ -17,7 +16,6 @@ import '../featuers/employee_self_service/presentation/employee_dashboard_screen
 import '../featuers/employee_self_service/presentation/staff_chat_screen.dart';
 import '../featuers/employee_self_service/presentation/price_list_screen.dart';
 import '../featuers/employee_self_service/data/rx.dart';
-import '../featuers/employee_self_service/model/staff_chat_model.dart';
 import '../helpers/support_ticket_unread_manager.dart';
 import '../featuers/wholesale_b2b/presentation/wholesale_catalog_screen.dart';
 import '../featuers/wholesale_b2b/presentation/wholesale_orders_screen.dart';
@@ -26,6 +24,7 @@ import '../featuers/wholesale_b2b/data/wholesale_rx.dart';
 import 'package:rxdart/rxdart.dart';
 import '../helpers/di.dart';
 
+import '../helpers/wholesale_orders_manager.dart';
 import '../featuers/customers/tickets/presentation/customer_chat_screen.dart';
 import '../featuers/wholesale_b2b/presentation/wholesale_chat_screen.dart';
 
@@ -123,11 +122,12 @@ class _CustomNavigationState extends State<CustomNavigation> {
       _cartRx?.fetchBasket();
     }
 
-    // Initial fetch for tickets & chats
+    // Initial fetch for tickets & chats & wholesale orders
     if (role == UserRole.customer) {
       CustomerTicketsRx(empty: [], dataFetcher: BehaviorSubject<List<dynamic>>()).fetchTickets();
     } else if (role == UserRole.wholesale) {
       WholesaleTicketsRx(empty: {}, dataFetcher: BehaviorSubject<Map<String, dynamic>>()).fetchTickets();
+      WholesaleOrdersManager.instance.fetchCurrentOrdersCount();
     } else if (role == UserRole.staff || role == UserRole.employeeSelfService) {
       StaffChatRx.instance.fetchChatMessages(silent: true);
     }
@@ -141,6 +141,7 @@ class _CustomNavigationState extends State<CustomNavigation> {
           CustomerTicketsRx(empty: [], dataFetcher: BehaviorSubject<List<dynamic>>()).fetchTickets();
         } else if (role == UserRole.wholesale) {
           WholesaleTicketsRx(empty: {}, dataFetcher: BehaviorSubject<Map<String, dynamic>>()).fetchTickets();
+          WholesaleOrdersManager.instance.fetchCurrentOrdersCount();
         }
       }
     });
@@ -306,7 +307,10 @@ class _CustomNavigationState extends State<CustomNavigation> {
         return shouldExit ?? false;
       },
       child: Scaffold(
-      body: screens[_selectedIndex.value],
+      body: IndexedStack(
+        index: _selectedIndex.value,
+        children: screens,
+      ),
       bottomNavigationBar: Container(
         padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
         decoration: BoxDecoration(
@@ -365,12 +369,11 @@ class _CustomNavigationState extends State<CustomNavigation> {
                                       : AppColors.c87878A,
                                 );
 
-                          // Customer Cart badge on tab 2
-                          if (role == UserRole.customer && index == 2) {
-                            return StreamBuilder(
-                              stream: CustomerCartRx.instance.valueStreamData,
-                              builder: (context, snapshot) {
-                                final count = CustomerCartRx.instance.itemCount;
+                          // Orders tab badge: Wholesale active orders count & Customer cart/orders
+                          if (labels[index] == "Orders") {
+                            if (role == UserRole.wholesale) {
+                              return Obx(() {
+                                final count = WholesaleOrdersManager.instance.activeOrdersCountRx.value;
                                 return Stack(
                                   clipBehavior: Clip.none,
                                   children: [
@@ -380,10 +383,10 @@ class _CustomNavigationState extends State<CustomNavigation> {
                                         right: -6,
                                         top: -4,
                                         child: Container(
-                                          padding: EdgeInsets.all(3.r),
+                                          padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 2.h),
                                           decoration: BoxDecoration(
                                             color: AppColors.accentOrange,
-                                            shape: BoxShape.circle,
+                                            borderRadius: BorderRadius.circular(10.r),
                                             border: Border.all(color: Colors.white, width: 1.5),
                                             boxShadow: [
                                               BoxShadow(
@@ -396,7 +399,7 @@ class _CustomNavigationState extends State<CustomNavigation> {
                                           constraints: BoxConstraints(minWidth: 16.r, minHeight: 16.r),
                                           child: Center(
                                             child: Text(
-                                              '$count',
+                                              count > 99 ? '99+' : '$count',
                                               style: TextStyle(
                                                 color: Colors.white,
                                                 fontSize: 9.sp,
@@ -408,8 +411,52 @@ class _CustomNavigationState extends State<CustomNavigation> {
                                       ),
                                   ],
                                 );
-                              },
-                            );
+                              });
+                            } else if (role == UserRole.customer) {
+                              return StreamBuilder(
+                                stream: CustomerCartRx.instance.valueStreamData,
+                                builder: (context, snapshot) {
+                                  final count = CustomerCartRx.instance.itemCount;
+                                  return Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      iconWidget,
+                                      if (count > 0)
+                                        Positioned(
+                                          right: -6,
+                                          top: -4,
+                                          child: Container(
+                                            padding: EdgeInsets.all(3.r),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.accentOrange,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(color: Colors.white, width: 1.5),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: AppColors.accentOrange.withValues(alpha: 0.4),
+                                                  blurRadius: 4,
+                                                  offset: const Offset(0, 1),
+                                                ),
+                                              ],
+                                            ),
+                                            constraints: BoxConstraints(minWidth: 16.r, minHeight: 16.r),
+                                            child: Center(
+                                              child: Text(
+                                                '$count',
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 9.sp,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  );
+                                },
+                              );
+                            }
                           }
 
                           // Messages tab unread count badge for Staff, Customer, and Wholesale

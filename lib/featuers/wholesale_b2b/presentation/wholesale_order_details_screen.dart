@@ -246,13 +246,60 @@ class _WholesaleOrderDetailsScreenState
       items = order['products'];
     }
 
-    final double total =
-        double.tryParse(order['total']?.toString() ?? '0.0') ?? 0.0;
+    double calculatedSubtotal = 0.0;
+    for (var it in items) {
+      if (it is Map) {
+        final rawPrice = it['unit_price'] ??
+            it['price'] ??
+            it['wholesale_price'] ??
+            (it['product'] is Map ? it['product']['price'] : null) ??
+            0.0;
+        final p = double.tryParse(rawPrice
+                .toString()
+                .replaceAll('€', '')
+                .replaceAll('\$', '')
+                .trim()) ??
+            0.0;
+        final q = double.tryParse(it['quantity']?.toString() ??
+                it['qty']?.toString() ??
+                '1') ??
+            1.0;
+        calculatedSubtotal += (p * q);
+      }
+    }
+
+    final rawSubtotal = order['subtotal'] ?? order['cart_subtotal'];
+    final double subtotal = (rawSubtotal != null &&
+            double.tryParse(rawSubtotal.toString()) != null)
+        ? double.parse(rawSubtotal.toString())
+        : calculatedSubtotal;
+
+    final double discount = double.tryParse(
+            order['discount']?.toString() ??
+                order['discount_amount']?.toString() ??
+                '0.0') ??
+        0.0;
+    final double shipping = double.tryParse(
+            order['shipping']?.toString() ??
+                order['shipping_fee']?.toString() ??
+                order['delivery_fee']?.toString() ??
+                '0.0') ??
+        0.0;
+    final double tax = double.tryParse(
+            order['tax']?.toString() ??
+                order['vat']?.toString() ??
+                '0.0') ??
+        0.0;
     final double adjustments =
         double.tryParse(order['adjustments']?.toString() ?? '0.0') ?? 0.0;
     final double refunds =
         double.tryParse(order['refunds']?.toString() ?? '0.0') ?? 0.0;
-    final netTotal = total + adjustments - refunds;
+
+    final rawTotal = order['total_amount'] ?? order['total'];
+    final double netTotal = (rawTotal != null &&
+            double.tryParse(rawTotal.toString()) != null)
+        ? double.parse(rawTotal.toString())
+        : (subtotal - discount + shipping + tax + adjustments - refunds);
 
     final company = order['company_name'] ??
         order['business_name'] ??
@@ -627,12 +674,65 @@ class _WholesaleOrderDetailsScreenState
                                   style: GoogleFonts.inter(
                                       fontSize: 12.sp,
                                       color: Colors.grey.shade700)),
-                              Text('€${total.toStringAsFixed(2)}',
+                              Text('€${subtotal.toStringAsFixed(2)}',
                                   style: GoogleFonts.inter(
                                       fontSize: 12.sp,
                                       fontWeight: FontWeight.w600)),
                             ],
                           ),
+                          if (discount > 0) ...[
+                            SizedBox(height: 6.h),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text('Coupon Discount:',
+                                    style: GoogleFonts.inter(
+                                        fontSize: 12.sp,
+                                        color: const Color(0xFF00694C),
+                                        fontWeight: FontWeight.w500)),
+                                Text(
+                                    '-€${discount.toStringAsFixed(2)}',
+                                    style: GoogleFonts.inter(
+                                        fontSize: 12.sp,
+                                        fontWeight: FontWeight.bold,
+                                        color: const Color(0xFF00694C))),
+                              ],
+                            ),
+                          ],
+                          if (shipping > 0) ...[
+                            SizedBox(height: 6.h),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text('Freight & Logistics:',
+                                    style: GoogleFonts.inter(
+                                        fontSize: 12.sp,
+                                        color: Colors.grey.shade700)),
+                                Text(
+                                    '+€${shipping.toStringAsFixed(2)}',
+                                    style: GoogleFonts.inter(
+                                        fontSize: 12.sp,
+                                        fontWeight: FontWeight.w600)),
+                              ],
+                            ),
+                          ],
+                          if (tax > 0) ...[
+                            SizedBox(height: 6.h),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text('Tax (VAT):',
+                                    style: GoogleFonts.inter(
+                                        fontSize: 12.sp,
+                                        color: Colors.grey.shade700)),
+                                Text(
+                                    '+€${tax.toStringAsFixed(2)}',
+                                    style: GoogleFonts.inter(
+                                        fontSize: 12.sp,
+                                        fontWeight: FontWeight.w600)),
+                              ],
+                            ),
+                          ],
                           if (adjustments != 0.0) ...[
                             SizedBox(height: 6.h),
                             Row(
@@ -869,25 +969,39 @@ class _WholesaleOrderDetailsScreenState
             }
           }
 
-          final rawTotal = order['total_amount'] ??
-              order['total'] ??
-              order['grand_total'] ??
-              order['cart_subtotal'];
-          final double total = (rawTotal != null &&
-                  double.tryParse(rawTotal.toString()) != null)
-              ? double.parse(rawTotal.toString())
+          final rawSubtotal = order['subtotal'] ?? order['cart_subtotal'];
+          final double itemsSubtotal = (rawSubtotal != null &&
+                  double.tryParse(rawSubtotal.toString()) != null)
+              ? double.parse(rawSubtotal.toString())
               : calculatedSubtotal;
+
+          final double discount = double.tryParse(
+                  order['discount']?.toString() ??
+                      order['discount_amount']?.toString() ??
+                      '0.0') ??
+              0.0;
+          final double shipping = double.tryParse(
+                  order['shipping']?.toString() ??
+                      order['shipping_fee']?.toString() ??
+                      order['delivery_fee']?.toString() ??
+                      '0.0') ??
+              0.0;
+          final double tax = double.tryParse(
+                  order['tax']?.toString() ??
+                      order['vat']?.toString() ??
+                      '0.0') ??
+              0.0;
           final double adjustments = double.tryParse(
                   order['adjustments']?.toString() ?? '0.0') ??
               0.0;
           final double refunds =
               double.tryParse(order['refunds']?.toString() ?? '0.0') ?? 0.0;
-          final double tax =
-              double.tryParse(order['tax']?.toString() ?? '0.0') ?? 0.0;
-          final double shipping =
-              double.tryParse(order['shipping']?.toString() ?? '0.0') ?? 0.0;
-          final double grandTotal =
-              total + adjustments - refunds + tax + shipping;
+
+          final rawTotal = order['total_amount'] ?? order['total'];
+          final double grandTotal = (rawTotal != null &&
+                  double.tryParse(rawTotal.toString()) != null)
+              ? double.parse(rawTotal.toString())
+              : (itemsSubtotal - discount + shipping + tax + adjustments - refunds);
 
           // Logistics & Company info
           final customerName = order['customer_name']?.toString() ?? '';
@@ -1406,16 +1520,22 @@ class _WholesaleOrderDetailsScreenState
                       ),
                       const Divider(height: 20),
                       _buildSummaryRow(
-                          'Items Subtotal', '€${total.toStringAsFixed(2)}'),
-                      if (tax > 0) ...[
+                          'Items Subtotal', '€${itemsSubtotal.toStringAsFixed(2)}'),
+                      if (discount > 0) ...[
                         SizedBox(height: 6.h),
-                        _buildSummaryRow(
-                            'Tax (VAT)', '€${tax.toStringAsFixed(2)}'),
+                        _buildSummaryRow('Coupon Discount',
+                            '-€${discount.toStringAsFixed(2)}',
+                            color: primaryColor),
                       ],
                       if (shipping > 0) ...[
                         SizedBox(height: 6.h),
                         _buildSummaryRow('Freight & Logistics',
-                            '€${shipping.toStringAsFixed(2)}'),
+                            '+€${shipping.toStringAsFixed(2)}'),
+                      ],
+                      if (tax > 0) ...[
+                        SizedBox(height: 6.h),
+                        _buildSummaryRow(
+                            'Tax (VAT)', '+€${tax.toStringAsFixed(2)}'),
                       ],
                       if (adjustments != 0.0) ...[
                         SizedBox(height: 6.h),

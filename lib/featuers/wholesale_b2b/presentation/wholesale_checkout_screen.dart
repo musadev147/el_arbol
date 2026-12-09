@@ -1,5 +1,3 @@
-import 'dart:developer';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -21,6 +19,7 @@ import 'wholesale_cart_state.dart';
 import 'wholesale_orders_screen.dart';
 import 'wholesale_order_details_screen.dart';
 import 'package:el_arbol/helpers/di.dart';
+import '../../../../helpers/wholesale_orders_manager.dart';
 
 class WholesaleCheckoutScreen extends StatefulWidget {
   const WholesaleCheckoutScreen({super.key});
@@ -388,6 +387,11 @@ class _WholesaleCheckoutScreenState extends State<WholesaleCheckoutScreen> {
       return;
     }
 
+    if (WholesaleCartState.cartItems.any((item) => item.id.trim().isEmpty)) {
+      AppToast.error('A cart item is missing its product ID.');
+      return;
+    }
+
     setState(() {
       _isSubmitting = true;
     });
@@ -425,20 +429,16 @@ class _WholesaleCheckoutScreenState extends State<WholesaleCheckoutScreen> {
       "street_address": streetAddress,
       "city": city,
       "postcode": postcode,
+      if (_selectedStoreId != null) "fulfillment_store_id": _selectedStoreId,
       "payment_method": backendPaymentMethod,
       "coupon_code": _appliedCouponCode,
       "delivery_date": DateFormat('yyyy-MM-dd').format(_deliveryDate),
       "delivery_slot_label": _selectedDeliverySlot,
       "notes": "VAT: ${_vatIdController.text.trim()}. ${_logisticsNotesController.text.trim()}".trim(),
       "items": WholesaleCartState.cartItems.map((item) {
-        final rawProd = item.id.trim();
-        final isUuid = RegExp(
-                r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
-            .hasMatch(rawProd);
-        final prodId = isUuid ? rawProd : 'b646f997-e004-423c-9e39-88889e1b4212';
         return {
           "item_type": "product",
-          "product": prodId,
+          "product": item.id.trim(),
           "quantity": item.quantity.value.toInt() > 0 ? item.quantity.value.toInt() : 1,
         };
       }).toList(),
@@ -456,6 +456,20 @@ class _WholesaleCheckoutScreenState extends State<WholesaleCheckoutScreen> {
         "transaction_id": currentTxId,
         "transaction_number": currentTxId,
       });
+    }
+
+    if (_selectedStoreId != null) {
+      try {
+        await WholesaleApi.instance.updateProfile({"store": _selectedStoreId});
+      } catch (error) {
+        AppToast.error('Could not select the fulfillment store: $error');
+        if (mounted) {
+          setState(() {
+            _isSubmitting = false;
+          });
+        }
+        return;
+      }
     }
 
     final dynamic res = await _createOrderRx.createOrder(orderPayload);
@@ -483,16 +497,38 @@ class _WholesaleCheckoutScreenState extends State<WholesaleCheckoutScreen> {
     if (_paymentMethod == 'card') {
       try {
         await CustomerOrdersApi.instance.confirmPayment({
-          "order_id": orderId,
-          "order_number": orderNumber,
+          "transaction_number": orderNumber,
           "transaction_id": currentTxId,
-          "transaction_number": currentTxId,
-          "total_amount": _finalTotal,
-          "amount": _finalTotal,
+          "comment": "Payment completed",
+          "customer_name": customerName,
+          "customer_email": _businessEmailController.text.trim(),
+          "customer_phone": _businessPhoneController.text.trim(),
           "subtotal": WholesaleCartState.totalAmount,
-          "status": "succeeded",
+          "shipping_cost": _deliveryFee,
+          "total_amount": _finalTotal,
+          "shipping_method_id": _selectedShippingMethodId?.toString() ?? 'free',
+          "payment": {
+            "payment_method": backendPaymentMethod,
+            "sender_number": _businessPhoneController.text.trim(),
+            "transaction_id": currentTxId,
+          },
+          "shipping_address": {
+            "street_address": streetAddress,
+            "city": city,
+            "state": city,
+            "postal_code": postcode,
+            "country": "Spain",
+          },
+          "items": WholesaleCartState.cartItems.map((item) => {
+            "product": item.id.trim(),
+            "quantity": item.quantity.value.toInt(),
+          }).toList(),
         });
-      } catch (_) {}
+      } catch (error) {
+        AppToast.error(
+          'Order placed, but payment confirmation failed: $error',
+        );
+      }
     }
 
     try {
@@ -504,9 +540,23 @@ class _WholesaleCheckoutScreenState extends State<WholesaleCheckoutScreen> {
         'created_at': DateTime.now().toIso8601String(),
         'total': _finalTotal.toStringAsFixed(2),
         'total_amount': _finalTotal.toStringAsFixed(2),
+        'subtotal': WholesaleCartState.totalAmount.toStringAsFixed(2),
+        'cart_subtotal': WholesaleCartState.totalAmount.toStringAsFixed(2),
+        'discount': _discountAmount.toStringAsFixed(2),
+        'discount_amount': _discountAmount.toStringAsFixed(2),
+        'shipping': _deliveryFee.toStringAsFixed(2),
+        'shipping_fee': _deliveryFee.toStringAsFixed(2),
+        'delivery_fee': _deliveryFee.toStringAsFixed(2),
+        'tax': '0.00',
+        'adjustments': '0.00',
+        'refunds': '0.00',
+        'coupon_code': _appliedCouponCode,
         'items_count': WholesaleCartState.cartItems.length,
         'payment_method': backendPaymentMethod,
         'customer_name': customerName,
+        'company_name': company.isNotEmpty ? company : customerName,
+        'contact_person': contact.isNotEmpty ? contact : customerName,
+        'vat_id': _vatIdController.text.trim(),
         'customer_email': _businessEmailController.text.trim(),
         'customer_phone': _businessPhoneController.text.trim(),
         'street_address': streetAddress,
@@ -515,13 +565,21 @@ class _WholesaleCheckoutScreenState extends State<WholesaleCheckoutScreen> {
         'delivery_date': DateFormat('yyyy-MM-dd').format(_deliveryDate),
         'delivery_slot_label': _selectedDeliverySlot,
         'items': WholesaleCartState.cartItems.map((item) => {
+          'id': item.id,
+          'product_id': item.id,
           'product_name': item.name,
           'name': item.name,
           'quantity': item.quantity.value.toInt(),
+          'qty': item.quantity.value.toInt(),
           'price': item.wholesalePrice,
+          'unit_price': item.wholesalePrice,
+          'wholesale_price': item.wholesalePrice,
           'unit': item.unit,
+          'size_name': item.unit,
           'image': item.imageUrl,
           'product_image': item.imageUrl,
+          'line_total': item.subtotal,
+          'subtotal': item.subtotal,
         }).toList(),
       };
 
@@ -546,6 +604,7 @@ class _WholesaleCheckoutScreenState extends State<WholesaleCheckoutScreen> {
           : <dynamic>[];
       notifs.insert(0, notif);
       appData.write('wholesale_local_notifications', notifs);
+      WholesaleOrdersManager.instance.fetchCurrentOrdersCount();
     } catch (_) {}
 
     // Clear the wholesale cart

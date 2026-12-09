@@ -748,3 +748,7 @@ class UserContext {
     return data;
   }
 }
+
+typedef ShoeWiseProductModel = GetProductModel;
+typedef ShopWiseProductModel = GetProductModel;
+

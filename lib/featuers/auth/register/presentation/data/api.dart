@@ -38,7 +38,7 @@ class PostRegisterApi {
           "password": password,
           "business_name": (businessName ?? '').trim(),
           "contact_name": (contactName ?? name).trim(),
-          "trade_license_number": (tradeLicenseNumber ?? '').trim(),
+          "cif": (tradeLicenseNumber ?? '').trim(),
           "phone": phone.trim(),
           "postcode": (postcode ?? '').trim(),
           "business_type": (businessType ?? 'restaurant').trim(),

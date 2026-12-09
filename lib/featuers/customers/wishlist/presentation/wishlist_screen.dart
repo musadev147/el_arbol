@@ -171,6 +171,12 @@ class _WishlistScreenState extends State<WishlistScreen> {
           product.additionalImages!.map((i) => i.image).whereType<String>());
     }
 
+    int? stockVal = product.stock;
+    if (stockVal == null && product.storeStocks != null && product.storeStocks!.isNotEmpty) {
+      stockVal = product.storeStocks!.fold<int>(0, (sum, s) => sum + (s.stock ?? 0));
+    }
+    final bool isOutOfStock = stockVal != null && stockVal <= 0;
+
     return GestureDetector(
       onTap: () {
         Get.to(() => ProductDetailsScreen(
@@ -183,13 +189,14 @@ class _WishlistScreenState extends State<WishlistScreen> {
               images: extractedImages,
               description: product.description ?? '',
               category: product.category?.name ?? 'All',
+              stock: stockVal,
             ));
       },
       child: Container(
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16.r),
-          border: Border.all(color: Colors.grey.shade100),
+          border: Border.all(color: isOutOfStock ? Colors.red.shade100 : Colors.grey.shade100),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withOpacity(0.02),
@@ -216,8 +223,33 @@ class _WishlistScreenState extends State<WishlistScreen> {
                       errorWidget: (context, url, error) => const Icon(Icons.image, color: Colors.grey),
                     ),
                   ),
+                  if (isOutOfStock)
+                    Positioned.fill(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
+                        ),
+                      ),
+                    ),
                   // Badges
-                  if (product.badge != null && product.badge!.isNotEmpty)
+                  if (isOutOfStock)
+                    Positioned(
+                      top: 10,
+                      left: 10,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade700,
+                          borderRadius: BorderRadius.circular(20.r),
+                        ),
+                        child: Text(
+                          'OUT OF STOCK',
+                          style: TextStyle(color: Colors.white, fontSize: 9.sp, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    )
+                  else if (product.badge != null && product.badge!.isNotEmpty)
                     Positioned(
                       top: 10,
                       left: 10,
@@ -273,7 +305,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14.sp,
-                      color: const Color(0xFF151E13),
+                      color: isOutOfStock ? Colors.grey.shade600 : const Color(0xFF151E13),
                     ),
                   ),
                   SizedBox(height: 2.h),
@@ -292,7 +324,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 15.sp,
-                              color: primaryColor,
+                              color: isOutOfStock ? Colors.grey : primaryColor,
                             ),
                           ),
                           if (onSale) ...[
@@ -311,12 +343,12 @@ class _WishlistScreenState extends State<WishlistScreen> {
                       Container(
                         padding: const EdgeInsets.all(4),
                         decoration: BoxDecoration(
-                          color: primaryColor,
+                          color: isOutOfStock ? Colors.grey.shade200 : primaryColor,
                           borderRadius: BorderRadius.circular(8.r),
                         ),
-                        child: const Icon(
-                          Icons.shopping_cart_outlined,
-                          color: Colors.white,
+                        child: Icon(
+                          isOutOfStock ? Icons.remove_shopping_cart_outlined : Icons.shopping_cart_outlined,
+                          color: isOutOfStock ? Colors.grey.shade400 : Colors.white,
                           size: 16,
                         ),
                       ),

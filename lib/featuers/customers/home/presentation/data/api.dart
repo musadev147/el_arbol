@@ -12,9 +12,27 @@ class GetProductApi {
   static GetProductApi get instance => _singleton;
 
   /// Fetches product list from backend endpoint.
-  Future<GetProductModel> getProductsData() async {
+  Future<GetProductModel> getProductsData({
+    int? page,
+    int? pageSize,
+    String? search,
+    String? category,
+    String? ordering,
+  }) async {
     try {
-      final response = await getHttp(Endpoints.getProducts());
+      final queryParameters = <String, dynamic>{
+        if (page != null) 'page': page,
+        if (pageSize != null) 'page_size': pageSize,
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+        if (category != null && category.trim().isNotEmpty)
+          'category': category.trim(),
+        if (ordering != null && ordering.trim().isNotEmpty)
+          'ordering': ordering.trim(),
+      };
+      final response = await DioSingleton.instance.dio.get(
+        Endpoints.getProducts(),
+        queryParameters: queryParameters,
+      );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         return GetProductModel.fromJson(response.data);

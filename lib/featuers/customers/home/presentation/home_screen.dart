@@ -59,6 +59,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'promo': true,
       'onSale': false,
       'originalPrice': 4.20,
+      'stock': 15,
     },
     {
       'id': 'mock-2',
@@ -72,6 +73,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'promo': false,
       'onSale': true,
       'originalPrice': 6.50,
+      'stock': 4,
     },
     {
       'id': 'mock-3',
@@ -85,6 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'promo': false,
       'onSale': false,
       'originalPrice': 3.20,
+      'stock': 20,
     },
     {
       'id': 'mock-4',
@@ -98,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'promo': false,
       'onSale': false,
       'originalPrice': 6.80,
+      'stock': 0,
     }
   ];
 
@@ -171,6 +175,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _getProductRx.fetchProducts();
     _getCategoryRx.fetchCategories();
     _wishlistRx.fetchWishlist();
+    CustomerCartRx.instance.fetchBasket();
     
     _shippingMethodsRx = CustomerShippingMethodsRx(
       empty: [],
@@ -222,12 +227,20 @@ class _HomeScreenState extends State<HomeScreen> {
       final double finalPrice = (discountPrice > 0) ? discountPrice : originalPrice;
       final bool onSale = discountPrice > 0;
 
+      int? stockVal = p.stock;
+      if (stockVal == null && p.storeStocks != null && p.storeStocks!.isNotEmpty) {
+        stockVal = p.storeStocks!.fold<int>(0, (sum, s) => sum + (s.stock ?? 0));
+      }
+      final int stock = stockVal ?? 10;
+
       final List<String> extractedImages = [];
       if (p.thumbnailUrl != null) extractedImages.add(p.thumbnailUrl!);
       if (p.additionalImages != null) {
         extractedImages.addAll(
             p.additionalImages!.map((i) => i.image).whereType<String>());
       }
+
+      final String shopName = p.shop?.name ?? p.shopName ?? (p.stores != null && p.stores!.isNotEmpty ? p.stores!.first.name ?? '' : '');
 
       return {
         'id': p.id ?? '',
@@ -242,6 +255,11 @@ class _HomeScreenState extends State<HomeScreen> {
         'promo': p.badge != null && p.badge!.isNotEmpty,
         'onSale': onSale,
         'originalPrice': originalPrice,
+        'stock': stock,
+        'shopName': shopName,
+        'shop': p.shop != null ? p.shop!.toJson() : null,
+        'stores': p.stores != null ? p.stores!.map((s) => s.toJson()).toList() : [],
+        'storeStocks': p.storeStocks != null ? p.storeStocks!.map((s) => s.toJson()).toList() : [],
       };
     }).toList();
   }
@@ -377,7 +395,20 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _addToCart(Map<String, dynamic> prod) {
+  Future<void> _addToCart(Map<String, dynamic> prod) async {
+    final int stock = (prod['stock'] is int)
+        ? prod['stock']
+        : (int.tryParse(prod['stock']?.toString() ?? '10') ?? 10);
+
+    if (stock <= 0) {
+      Fluttertoast.showToast(
+        msg: "Sorry, '${prod['name']}' is currently out of stock.",
+        backgroundColor: Colors.red,
+        textColor: Colors.white,
+      );
+      return;
+    }
+
     final index = _cartItems.indexWhere((item) => item['product']['name'] == prod['name']);
     if (index >= 0) {
       _cartItems[index]['quantity']++;
@@ -387,8 +418,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     final prodId = prod['id']?.toString();
-    if (prodId != null && prodId.isNotEmpty) {
-      CustomerOrdersApi.instance.addBasketItem(prodId, 1).catchError((_) => null);
+    if (prodId != null && prodId.isNotEmpty && !prodId.startsWith('mock-')) {
+      try {
+        await CustomerOrdersApi.instance.addBasketItem(prodId, 1);
+        await CustomerCartRx.instance.fetchBasket();
+      } catch (_) {}
     }
 
     Fluttertoast.showToast(
@@ -1291,23 +1325,34 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               IconButton(
                 icon: const Icon(Icons.shopping_basket, color: Color(0xFF151E13)),
-                onPressed: () => Get.to(() => CustomerCartScreen(cartItems: _cartItems)),
+                onPressed: () async {
+                  await Get.to(() => CustomerCartScreen(cartItems: _cartItems));
+                  CustomerCartRx.instance.fetchBasket();
+                },
+                tooltip: 'Cart',
               ),
-              Obx(() {
-                if (_cartItems.isEmpty) return const SizedBox.shrink();
-                return Positioned(
-                  right: 4,
-                  top: 4,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
-                    child: Text(
-                      '${_cartItems.length}',
-                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+              StreamBuilder(
+                stream: CustomerCartRx.instance.valueStreamData,
+                builder: (context, snapshot) {
+                  final count = CustomerCartRx.instance.itemCount;
+                  if (count <= 0) return const SizedBox.shrink();
+                  return Positioned(
+                    right: 4,
+                    top: 4,
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
+                      constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                      child: Center(
+                        child: Text(
+                          count > 99 ? '99+' : '$count',
+                          style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                        ),
+                      ),
                     ),
-                  ),
-                );
-              }),
+                  );
+                },
+              ),
             ],
           ),
         ],
@@ -1501,6 +1546,11 @@ class _HomeScreenState extends State<HomeScreen> {
   ) {
     final bool onSale = prod['onSale'] == true;
     final bool isPromo = prod['promo'] == true;
+    final int stock = (prod['stock'] is int)
+        ? prod['stock']
+        : (int.tryParse(prod['stock']?.toString() ?? '10') ?? 10);
+    final bool isOutOfStock = stock <= 0;
+    final bool isLowStock = stock > 0 && stock <= 5;
 
     return GestureDetector(
       onTap: () {
@@ -1516,6 +1566,7 @@ class _HomeScreenState extends State<HomeScreen> {
               images: prod['images'] as List<String>?,
               description: prod['description'],
               category: prod['category'],
+              stock: stock,
             ));
       },
       child: Container(
@@ -1528,7 +1579,7 @@ class _HomeScreenState extends State<HomeScreen> {
               blurRadius: 10,
             )
           ],
-          border: Border.all(color: Colors.grey.shade100),
+          border: Border.all(color: isOutOfStock ? Colors.red.shade100 : Colors.grey.shade100),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1560,18 +1611,27 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   ),
-                  if (onSale)
+                  if (isOutOfStock)
+                    Positioned.fill(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
+                        ),
+                      ),
+                    ),
+                  if (isOutOfStock)
                     Positioned(
                       top: 8,
                       left: 8,
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFE25B3D),
+                          color: Colors.red.shade700,
                           borderRadius: BorderRadius.circular(8.r),
                         ),
                         child: const Text(
-                          'SALE',
+                          'OUT OF STOCK',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 9,
@@ -1579,27 +1639,69 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                       ),
-                    ),
-                  if (isPromo)
-                    Positioned(
-                      top: onSale ? 32 : 8,
-                      left: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: primaryColor,
-                          borderRadius: BorderRadius.circular(8.r),
-                        ),
-                        child: const Text(
-                          'PROMO',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
+                    )
+                  else ...[
+                    if (onSale)
+                      Positioned(
+                        top: 8,
+                        left: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE25B3D),
+                            borderRadius: BorderRadius.circular(8.r),
+                          ),
+                          child: const Text(
+                            'SALE',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    if (isPromo)
+                      Positioned(
+                        top: onSale ? 32 : 8,
+                        left: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: primaryColor,
+                            borderRadius: BorderRadius.circular(8.r),
+                          ),
+                          child: const Text(
+                            'PROMO',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (isLowStock)
+                      Positioned(
+                        top: (onSale && isPromo) ? 56 : ((onSale || isPromo) ? 32 : 8),
+                        left: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade900,
+                            borderRadius: BorderRadius.circular(6.r),
+                          ),
+                          child: Text(
+                            'Only $stock left!',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                   // Wishlist heart toggle button
                   if (prod['id'] != null && prod['id'].toString().isNotEmpty)
                     Positioned(
@@ -1650,19 +1752,37 @@ class _HomeScreenState extends State<HomeScreen> {
                       fontFamily: 'Poppins',
                       fontWeight: FontWeight.bold,
                       fontSize: 12.sp,
-                      color: const Color(0xFF151E13),
+                      color: isOutOfStock ? Colors.grey.shade600 : const Color(0xFF151E13),
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   SizedBox(height: 2.h),
-                  Text(
-                    'from ${prod['origin']}',
-                    style: TextStyle(
-                      fontSize: 10.sp,
-                      color: const Color(0xFF6D7A73),
-                      fontStyle: FontStyle.italic,
-                    ),
+                  Row(
+                    children: [
+                      if (prod['shopName'] != null && prod['shopName'].toString().isNotEmpty) ...[
+                        Icon(Icons.storefront_outlined, size: 10.5.sp, color: primaryColor),
+                        SizedBox(width: 3.w),
+                      ],
+                      Expanded(
+                        child: Text(
+                          (prod['shopName'] != null && prod['shopName'].toString().isNotEmpty)
+                              ? prod['shopName'].toString()
+                              : 'from ${prod['origin']}',
+                          style: TextStyle(
+                            fontSize: 10.sp,
+                            color: (prod['shopName'] != null && prod['shopName'].toString().isNotEmpty)
+                                ? primaryColor
+                                : const Color(0xFF6D7A73),
+                            fontWeight: (prod['shopName'] != null && prod['shopName'].toString().isNotEmpty)
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                   SizedBox(height: 6.h),
                   Row(
@@ -1686,22 +1806,30 @@ class _HomeScreenState extends State<HomeScreen> {
                               fontFamily: 'Poppins',
                               fontWeight: FontWeight.bold,
                               fontSize: 13.sp,
-                              color: Colors.amber.shade800,
+                              color: isOutOfStock ? Colors.grey : Colors.amber.shade800,
                             ),
                           ),
                         ],
                       ),
                       GestureDetector(
-                        onTap: () => _addToCart(prod),
+                        onTap: isOutOfStock
+                            ? () {
+                                Fluttertoast.showToast(
+                                  msg: "Sorry, '${prod['name']}' is currently out of stock.",
+                                  backgroundColor: Colors.red,
+                                  textColor: Colors.white,
+                                );
+                              }
+                            : () => _addToCart(prod),
                         child: Container(
                           padding: EdgeInsets.all(6.r),
                           decoration: BoxDecoration(
-                            color: primaryColor.withOpacity(0.1),
+                            color: isOutOfStock ? Colors.grey.shade200 : primaryColor.withOpacity(0.1),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
-                            Icons.add_shopping_cart,
-                            color: primaryColor,
+                            isOutOfStock ? Icons.remove_shopping_cart_outlined : Icons.add_shopping_cart,
+                            color: isOutOfStock ? Colors.grey.shade400 : primaryColor,
                             size: 16.r,
                           ),
                         ),
@@ -1869,6 +1997,7 @@ class _PromoSliderState extends State<PromoSlider> {
                           imageUrl: p['image'] ?? p['imageUrl'] ?? imgUrl,
                           description: p['description'] ?? '',
                           category: p['category'] ?? 'Produce',
+                          stock: (p['stock'] is int) ? p['stock'] : int.tryParse(p['stock']?.toString() ?? ''),
                         ));
                   } else if (banner['type'] == 'leftover') {
                     Get.to(() => const LeftoverPackScreen());

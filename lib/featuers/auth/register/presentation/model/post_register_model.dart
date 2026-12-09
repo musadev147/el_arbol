@@ -97,7 +97,8 @@ class User {
     // Wholesale parsing
     businessName = json['business_name'];
     contactName = json['contact_name'];
-    tradeLicenseNumber = json['trade_license_number'];
+    tradeLicenseNumber =
+        json['cif']?.toString() ?? json['trade_license_number']?.toString();
     phone = json['phone'];
     postcode = json['postcode'];
     businessType = json['business_type'];
@@ -131,7 +132,7 @@ class User {
     // Wholesale serialization
     data['business_name'] = businessName;
     data['contact_name'] = contactName;
-    data['trade_license_number'] = tradeLicenseNumber;
+    data['cif'] = tradeLicenseNumber;
     data['phone'] = phone;
     data['postcode'] = postcode;
     data['business_type'] = businessType;

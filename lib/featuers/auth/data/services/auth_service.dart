@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 import '../../../../networks/endpoints.dart';
+import '../../../../common_wigdets/user_role.dart';
+import '../../../../helpers/di.dart';
 
 /// Data source service to handle token refresh API calls.
 class AuthService {
@@ -10,8 +12,11 @@ class AuthService {
   /// Requests a new JWT access/refresh token pair using the stored refresh token.
   Future<Map<String, dynamic>> refreshSession(String refreshToken) async {
     try {
+      final isWholesale =
+          UserRole.fromString(appData.read('user_role')?.toString()) ==
+              UserRole.wholesale;
       final response = await _dio.post(
-        Endpoints.refreshToken(),
+        Endpoints.refreshToken(wholesale: isWholesale),
         data: {
           'refresh': refreshToken,
         },
