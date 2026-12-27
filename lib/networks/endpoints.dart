@@ -1,5 +1,5 @@
 // ignore_for_file: constant_identifier_names
-String? url = 'https://apielarbol.icommerce.com.bd/api/';
+String? url = 'https://backend.elarbolfrutal.es/api/';
 
 final class NetworkConstants {
   NetworkConstants._();
@@ -49,8 +49,18 @@ final class Endpoints {
   static String forgetPasswordSendOtp() => "auth/password-reset/send-otp/";
   static String passwordResetVerify() => "auth/password-reset/verify/";
   static String getProducts() => _updatedApi("products/products/");
+  static String getProductDetails(String slug) => _updatedApi("products/products/$slug/");
   static String createProduct() => "products/products/";
   static String getCategories() => _updatedApi("products/categories/");
+  static String getCategoryDetails(String slug) => _updatedApi("products/categories/$slug/");
+  static String getSubCategories() => _updatedApi("products/subcategories/");
+  static String getBrands() => _updatedApi("products/brands/");
+  static String getColors() => _updatedApi("products/colors/");
+  static String getSizes() => _updatedApi("products/sizes/");
+  static String getDisplayUnits() => _updatedApi("products/display-units/");
+  static String getOffers() => _updatedApi("products/offers/");
+  static String getOfferDetails(String slug) => _updatedApi("products/offers/$slug/");
+  static String productReviews() => _updatedApi("products/reviews/");
   static String wishlist() => "auth/wishlist/";
   static String wishlistDelete(String productId) => "auth/wishlist/$productId/";
   static String otpVerify() => "/auth/verify-email";
@@ -89,6 +99,8 @@ final class Endpoints {
   static String checkoutSummary() => _updatedApi("orders/checkout/summary/");
   static String checkoutConfirm() => _updatedApi("orders/checkout/confirm/");
   static String submitOrder() => "orders/submit/";
+  static String editPendingOrder(String orderNumber) =>
+      _updatedApi("orders/$orderNumber/edit-items/");
   static String calculateShipping() => "orders/shipping/calculate/";
   static String validateCoupon() => "orders/coupons/validate/";
   static String confirmPayment() => _updatedApi("orders/confirm-payment/");

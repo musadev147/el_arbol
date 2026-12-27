@@ -66,13 +66,13 @@ class _SignInScreenState extends State<SignInScreen> {
             : 'Artisan produce, delivered with care.';
 
     final String identifierLabel = isWholesale
-        ? 'Business Email'
+        ? 'Wholesale ID'
         : isStaff
             ? "Staff I'd"
             : 'Email Address';
 
     final String identifierHint = isWholesale
-        ? 'e.g. orders@restaurant.com'
+        ? 'e.g. WHL-00895489'
         : isStaff
             ? "e.g. staff I'd"
             : 'e.g. jane@example.com';
@@ -159,7 +159,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 CustomTextFormField(
                   controller: _emailController,
                   hintText: identifierHint,
-                  keyboardType: isStaff ? TextInputType.text : TextInputType.emailAddress,
+                  keyboardType: (isStaff || isWholesale) ? TextInputType.text : TextInputType.emailAddress,
                   borderRadius: 8.r,
                   fillColor: const Color(0xFFECF7E4),
                   borderColor: const Color(0xFF00694C).withOpacity(0.2),
@@ -170,7 +170,7 @@ class _SignInScreenState extends State<SignInScreen> {
                           ? "Please enter your Staff I'd"
                           : 'Please enter your $identifierLabel';
                     }
-                    if (!isStaff && !GetUtils.isEmail(value.trim())) {
+                    if (!isStaff && !isWholesale && !GetUtils.isEmail(value.trim())) {
                       return 'Please enter a valid email address';
                     }
                     return null;
@@ -178,8 +178,8 @@ class _SignInScreenState extends State<SignInScreen> {
                 ),
                 SizedBox(height: 16.h),
 
-                // Password Field (Hidden for Staff login)
-                if (!isStaff) ...[
+                // Password Field (Hidden for Staff & Wholesale ID login)
+                if (!isStaff && !isWholesale) ...[
                   Text(
                     'Password',
                     style: TextStyle(

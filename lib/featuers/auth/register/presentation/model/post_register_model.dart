@@ -36,9 +36,15 @@ class User {
   String? userType;
 
   // Wholesale specific fields
+  String? wholesaleId;
   String? businessName;
   String? contactName;
+  String? cif;
   String? tradeLicenseNumber;
+  int? store;
+  int? storeId;
+  String? storeName;
+  String? storeCode;
   String? phone;
   String? postcode;
   String? businessType;
@@ -64,9 +70,15 @@ class User {
     this.fullName,
     this.profile,
     this.userType,
+    this.wholesaleId,
     this.businessName,
     this.contactName,
+    this.cif,
     this.tradeLicenseNumber,
+    this.store,
+    this.storeId,
+    this.storeName,
+    this.storeCode,
     this.phone,
     this.postcode,
     this.businessType,
@@ -95,10 +107,16 @@ class User {
     userType = json['user_type'];
 
     // Wholesale parsing
+    wholesaleId = json['wholesale_id']?.toString();
     businessName = json['business_name'];
     contactName = json['contact_name'];
+    cif = json['cif']?.toString();
     tradeLicenseNumber =
         json['cif']?.toString() ?? json['trade_license_number']?.toString();
+    store = json['store'];
+    storeId = json['store_id'];
+    storeName = json['store_name'];
+    storeCode = json['store_code']?.toString();
     phone = json['phone'];
     postcode = json['postcode'];
     businessType = json['business_type'];

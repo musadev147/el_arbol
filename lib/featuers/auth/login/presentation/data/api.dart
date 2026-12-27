@@ -20,21 +20,29 @@ class PostSignInApi {
 
     try {
       final trimmedEmail = email.trim();
-      final Map<String, dynamic> data = {
-        "email": trimmedEmail,
-      };
+      final normalizedRole =
+          role.toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
+      final isWholesale = normalizedRole == 'wholesale' ||
+          normalizedRole == 'wholesales' ||
+          normalizedRole == 'wholesaler' ||
+          normalizedRole == 'wholesalers' ||
+          normalizedRole == 'b2b';
 
-      if (password.trim().isNotEmpty) {
-        data["password"] = password;
-        final normalizedRole =
-            role.toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
-        final isWholesale = normalizedRole == 'wholesale' ||
-            normalizedRole == 'wholesales' ||
-            normalizedRole == 'wholesaler' ||
-            normalizedRole == 'wholesalers' ||
-            normalizedRole == 'b2b';
-        if (!isWholesale) {
-          data["username"] = trimmedEmail;
+      final Map<String, dynamic> data;
+      if (isWholesale && password.trim().isEmpty) {
+        data = {
+          "wholesale_id": trimmedEmail,
+          "login_type": "wholesale_id",
+        };
+      } else {
+        data = {
+          "email": trimmedEmail,
+        };
+        if (password.trim().isNotEmpty) {
+          data["password"] = password;
+          if (!isWholesale) {
+            data["username"] = trimmedEmail;
+          }
         }
       }
 
